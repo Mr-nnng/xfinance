@@ -159,14 +159,9 @@ button {
 .brand-mark {
   width: 34px;
   height: 34px;
-  border-radius: 11px;
-  display: grid;
-  place-items: center;
-  color: #1a1206;
-  font-weight: 800;
-  font-size: 17px;
-  background: linear-gradient(140deg, #ffd18a, #e09a3a);
-  box-shadow: 0 6px 20px rgba(240, 179, 91, 0.25);
+  display: block;
+  flex-shrink: 0;
+  filter: drop-shadow(0 6px 16px rgba(14, 122, 95, 0.35));
 }
 
 .brand-name {

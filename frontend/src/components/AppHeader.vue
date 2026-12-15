@@ -43,7 +43,7 @@ onBeforeUnmount(() => window.clearTimeout(timer))
   <header class="app-header">
     <div class="header-inner">
       <router-link to="/" class="brand" aria-label="xfinance 首页">
-        <span class="brand-mark">x</span>
+        <img class="brand-mark" src="/xfinance.svg" alt="" />
         <span>
           <span class="brand-name">xfinance</span>
           <span class="brand-sub">Hard-money lens</span>
