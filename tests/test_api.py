@@ -28,7 +28,14 @@ def test_overview_shape(client: TestClient) -> None:
     assert len(data["indices"]) == 8
     assert len(data["fx"]) == 7
     assert len(data["commodities"]) == 5
-    assert len(data["yields"]) == 4
+    assert len(data["yields"]) == 5
+    assert [card["meta"]["symbol"] for card in data["yields"]] == [
+        "UST1Y",
+        "UST2Y",
+        "UST5Y",
+        "UST10Y",
+        "UST30Y",
+    ]
     assert len(data["watchlist"]) >= 3
     assert data["market"]["timezone"] == "Asia/Shanghai"
     assert "demo" in data["sources"]

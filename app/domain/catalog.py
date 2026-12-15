@@ -186,7 +186,13 @@ OVERVIEW_COMMODITIES: tuple[str, ...] = (
     "BRENTUSD",
     "AU9999",
 )
-OVERVIEW_YIELDS: tuple[str, ...] = ("UST1Y", "UST5Y", "UST10Y", "UST30Y")
+OVERVIEW_YIELDS: tuple[str, ...] = (
+    "UST1Y",
+    "UST2Y",
+    "UST5Y",
+    "UST10Y",
+    "UST30Y",
+)
 
 
 def series_meta(symbol: str) -> SeriesMeta | None:

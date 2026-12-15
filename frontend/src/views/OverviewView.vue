@@ -5,6 +5,7 @@ import { get, del } from '../api'
 import { fmtPct, fmtPrice, fmtTime, tone } from '../utils'
 import { useToast } from '../composables/useToast'
 import Sparkline from '../components/Sparkline.vue'
+import YieldCurve from '../components/YieldCurve.vue'
 import CustomIndexDialog from '../components/CustomIndexDialog.vue'
 
 const router = useRouter()
@@ -41,22 +42,25 @@ const sources = computed(() => {
   return [...labels].filter(Boolean).join(' · ')
 })
 
-const yieldCurve = computed(() => {
-  if (!data.value?.yields?.length) return []
-  return [...data.value.yields]
-    .sort((left, right) => tenorOf(left.meta.symbol) - tenorOf(right.meta.symbol))
-    .map((item) => item.value)
-})
-
-const maxYieldChange = computed(() => {
-  const values = (data.value?.yields || []).map((item) => Math.abs(item.change_bp || 0))
-  return Math.max(...values, 0.1)
-})
+const yields = computed(() =>
+  [...(data.value?.yields || [])].sort(
+    (left, right) => tenorOf(left.meta.symbol) - tenorOf(right.meta.symbol),
+  ),
+)
 
 function tenorOf(symbol) {
   const match = /UST(\d+)Y/.exec(symbol)
   return match ? Number(match[1]) : 99
 }
+
+const yieldPoints = computed(() =>
+  yields.value
+    .map((card) => ({
+      tenor: card.meta.symbol.replace('UST', ''),
+      value: Number(card.value),
+    }))
+    .filter((point) => Number.isFinite(point.value)),
+)
 
 async function load() {
   refreshing.value = true
@@ -325,25 +329,20 @@ onBeforeUnmount(() => {
             <span class="panel-sub">bp</span>
           </div>
           <div class="yield-curve">
-            <Sparkline :values="yieldCurve" tone="flat" :stroke-width="1.6" />
+            <YieldCurve :points="yieldPoints" />
           </div>
           <div class="yield-list">
             <button
-              v-for="card in data.yields"
+              v-for="card in yields"
               :key="card.meta.symbol"
               class="yield-row"
               @click="open(card.meta.symbol)"
             >
               <span class="tenor">{{ card.meta.symbol.replace('UST', '') }}</span>
-              <span class="yield-bar">
-                <span
-                  class="yield-fill"
-                  :style="{ width: `${Math.min(100, Math.abs(card.change_bp) / maxYieldChange * 100)}%` }"
-                ></span>
-              </span>
+              <span class="yield-spark"><Sparkline :values="card.spark" /></span>
               <span class="yield-value">
                 {{ card.value?.toFixed(2) }}%
-                <span :class="tone(card.change_bp)" style="font-size: 11px">
+                <span class="yield-delta" :class="tone(card.change_bp)">
                   {{ card.change_bp > 0 ? '+' : '' }}{{ card.change_bp?.toFixed(1) }}
                 </span>
               </span>
