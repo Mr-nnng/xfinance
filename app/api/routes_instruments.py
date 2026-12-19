@@ -62,3 +62,15 @@ def chart(
         cached=payload["meta"]["source"] == "cache",
         quote_error=payload["meta"].get("quote_error"),
     )
+
+
+@router.get("/instruments/{symbol}/ratios")
+def ratios(
+    services: ServicesDep,
+    symbol: str,
+    range_key: str = Query("1y", alias="range"),
+) -> dict:
+    payload = services.fundamentals_service.ratios(
+        symbol, range_key=range_key
+    )
+    return ok(payload, source=payload["meta"]["source"])

@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     adjusted_bars_ttl: int = 21_600
     series_ttl: int = 21_600
     securities_ttl: int = 43_200
+    fundamentals_ttl: int = 86_400
+    benchmark_ttl: int = 86_400
     demo_as_of: date | None = None
 
     @property

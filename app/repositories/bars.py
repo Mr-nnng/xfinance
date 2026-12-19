@@ -12,6 +12,15 @@ from ..domain.models import Bar
 from .models import BarRow
 
 _COLUMNS = ("open", "high", "low", "close", "volume", "amount")
+_BAR_COLUMNS = (
+    BarRow.date,
+    BarRow.open,
+    BarRow.high,
+    BarRow.low,
+    BarRow.close,
+    BarRow.volume,
+    BarRow.amount,
+)
 
 
 class BarsRepository:
@@ -53,7 +62,7 @@ class BarsRepository:
         limit: int | None = None,
     ) -> list[Bar]:
         statement = (
-            select(BarRow)
+            select(*_BAR_COLUMNS)
             .where(
                 BarRow.symbol == symbol,
                 BarRow.timeframe == timeframe,
@@ -65,7 +74,7 @@ class BarsRepository:
             statement = statement.where(BarRow.date >= start)
         if limit is not None:
             statement = statement.limit(limit)
-        return [self._to_bar(row) for row in self.session.scalars(statement)]
+        return [Bar(*row) for row in self.session.execute(statement)]
 
     def tail(
         self,
@@ -77,7 +86,7 @@ class BarsRepository:
         if count <= 0:
             return []
         statement = (
-            select(BarRow)
+            select(*_BAR_COLUMNS)
             .where(
                 BarRow.symbol == symbol,
                 BarRow.timeframe == timeframe,
@@ -86,9 +95,9 @@ class BarsRepository:
             .order_by(BarRow.date.desc())
             .limit(count)
         )
-        rows = list(self.session.scalars(statement))
+        rows = list(self.session.execute(statement))
         rows.reverse()
-        return [self._to_bar(row) for row in rows]
+        return [Bar(*row) for row in rows]
 
     def last_date(self, symbol: str, timeframe: str, adjust: str) -> date | None:
         return self.session.scalar(
@@ -109,15 +118,3 @@ class BarsRepository:
             BarRow.adjust == adjust,
         )
         return len(self.session.scalars(statement).all())
-
-    @staticmethod
-    def _to_bar(row: BarRow) -> Bar:
-        return Bar(
-            date=row.date,
-            open=row.open,
-            high=row.high,
-            low=row.low,
-            close=row.close,
-            volume=row.volume,
-            amount=row.amount,
-        )

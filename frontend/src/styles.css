@@ -1407,6 +1407,33 @@ textarea.input {
   align-items: start;
 }
 
+.detail-main {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  min-width: 0;
+}
+
+.ratios-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ratios-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 2px 0;
+}
+
+.ratio-loading {
+  height: 180px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+}
+
 .chart-panel {
   border: 1px solid var(--border);
   border-radius: var(--radius);

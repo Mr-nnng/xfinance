@@ -8,9 +8,12 @@ from typing import Any
 
 import pytest
 
-from app.infrastructure.external.cnbc import CnbcProvider
+from app.infrastructure.external.eastmoney import EastMoneyProvider
+from app.infrastructure.external.eastmoney_fundamentals import (
+    EastMoneyFundamentalsProvider,
+)
+from app.infrastructure.external.csindex import CsIndexProvider
 from app.infrastructure.external.frankfurter import FrankfurterProvider
-from app.infrastructure.external.sge import SgeProvider
 from app.infrastructure.external.sina import SinaProvider
 from app.infrastructure.external.treasury import TreasuryProvider
 
@@ -47,8 +50,8 @@ class FakeClient:
 def test_frankfurter_builds_usd_cross_bars() -> None:
     payload = {
         "rates": {
-            "2024-01-02": {"CNY": 7.1, "JPY": 140.0, "EUR": 0.91, "GBP": 0.79, "HKD": 7.80},
-            "2024-01-03": {"CNY": 7.2, "JPY": 141.0, "EUR": 0.92, "GBP": 0.80, "HKD": 7.81},
+            "2024-01-02": {"CNY": 7.1, "JPY": 140.0, "EUR": 0.91, "GBP": 0.79, "HKD": 7.80, "CHF": 0.87},
+            "2024-01-03": {"CNY": 7.2, "JPY": 141.0, "EUR": 0.92, "GBP": 0.80, "HKD": 7.81, "CHF": 0.88},
         }
     }
     provider = FrankfurterProvider()
@@ -56,49 +59,168 @@ def test_frankfurter_builds_usd_cross_bars() -> None:
 
     series = provider.daily(end=date(2024, 1, 3), years=1)
 
-    assert set(series) == {"USDCNY", "USDJPY", "USDEUR", "USDGBP", "USDHKD"}
+    assert set(series) == {
+        "USDCNY",
+        "USDJPY",
+        "USDEUR",
+        "USDGBP",
+        "USDHKD",
+        "USDCHF",
+    }
+    assert [bar.close for bar in series["USDCHF"]] == pytest.approx([0.87, 0.88])
     cny = series["USDCNY"]
     assert [bar.date for bar in cny] == [date(2024, 1, 2), date(2024, 1, 3)]
     assert [bar.close for bar in cny] == pytest.approx([7.1, 7.2])
     assert all(bar.open == bar.high == bar.low == bar.close for bar in cny)
 
 
-def test_sina_commodity_daily_parses_jsonp_and_skips_invalid_rows() -> None:
+def test_eastmoney_daily_parses_klines_and_skips_invalid_rows() -> None:
+    payload = {
+        "data": {
+            "klines": [
+                "2024-01-02,2030.0,2040.0,2045.0,2025.0,123,456.5",
+                "2024-01-03,2040.0,2050.0,2055.0,2035.0,321",
+                "bad-row",
+                "2024-01-04,not-a-number,1,1,1,1,1",
+            ]
+        }
+    }
+    provider = EastMoneyProvider()
+    provider.client = FakeClient(FakeResponse(payload=payload))
+
+    bars = provider.daily("SPX")
+
+    assert [bar.date for bar in bars] == [date(2024, 1, 2), date(2024, 1, 3)]
+    assert [
+        (bar.open, bar.high, bar.low, bar.close, bar.volume, bar.amount)
+        for bar in bars
+    ] == [
+        (2030.0, 2045.0, 2025.0, 2040.0, 123.0, 456.5),
+        (2040.0, 2055.0, 2035.0, 2050.0, 321.0, 0.0),
+    ]
+
+
+def test_eastmoney_fundamentals_parses_reports_and_dividends() -> None:
+    provider = EastMoneyFundamentalsProvider()
+    reports_payload = {
+        "success": True,
+        "result": {
+            "pages": 1,
+            "data": [
+                {
+                    "REPORT_DATE": "2025-09-30 00:00:00",
+                    "NOTICE_DATE": "2025-10-31 00:00:00",
+                    "CURRENCY": "CNY",
+                    "PARENTNETPROFIT": 100.0,
+                    "BPS": 20.0,
+                    "TOTAL_SHARE": 50.0,
+                    "ROEJQ": 12.5,
+                },
+                {
+                    "REPORT_DATE": "2025-06-30 00:00:00",
+                    "NOTICE_DATE": "2025-08-30 00:00:00",
+                    "CURRENCY": "CNY",
+                    "PARENTNETPROFIT": 60.0,
+                    "BPS": 19.0,
+                    "TOTAL_SHARE": 50.0,
+                    "ROEJQ": 8.0,
+                },
+            ],
+        },
+    }
+    provider.client = FakeClient(FakeResponse(payload=reports_payload))
+    reports = provider.financial_reports("SH600519")
+    assert [item.report_date for item in reports] == [
+        date(2025, 6, 30),
+        date(2025, 9, 30),
+    ]
+    september = reports[-1]
+    assert september.period_type == "Q3"
+    assert september.notice_date == date(2025, 10, 31)
+    assert september.parent_net_profit_cum == pytest.approx(100.0)
+    assert september.parent_equity == pytest.approx(1000.0)
+    assert september.total_shares == pytest.approx(50.0)
+
+    dividends_payload = {
+        "success": True,
+        "result": {
+            "pages": 1,
+            "data": [
+                {
+                    "REPORT_DATE": "2024-12-31 00:00:00",
+                    "EX_DIVIDEND_DATE": "2025-06-20 00:00:00",
+                    "PRETAX_BONUS_RMB": 25.6,
+                    "ASSIGN_PROGRESS": "实施分配",
+                },
+                {
+                    "REPORT_DATE": "2025-06-30 00:00:00",
+                    "EX_DIVIDEND_DATE": None,
+                    "PRETAX_BONUS_RMB": 10.0,
+                },
+            ],
+        },
+    }
+    provider.client = FakeClient(FakeResponse(payload=dividends_payload))
+    dividends = provider.dividends("SH600519")
+    assert len(dividends) == 1
+    assert dividends[0].ex_dividend_date == date(2025, 6, 20)
+    assert dividends[0].cash_per_share_pretax == pytest.approx(2.56)
+
+
+def test_csindex_parses_daily_pe_history() -> None:
+    payload = {
+        "data": [
+            {"tradeDate": "20050104", "peg": 14.2},
+            {"tradeDate": "20050105", "peg": "bad"},
+            {"tradeDate": "20050106", "peg": 13.8},
+        ]
+    }
+    provider = CsIndexProvider()
+    provider.client = FakeClient(FakeResponse(payload=payload))
+    points = provider.daily_pe("000300", end=date(2005, 12, 31))
+    assert [point.date for point in points] == [date(2005, 1, 4), date(2005, 1, 6)]
+    assert [point.value for point in points] == pytest.approx([14.2, 13.8])
+
+
+def test_sina_us_index_daily_parses_jsonp() -> None:
     payload = [
         {
-            "date": "2024-01-02",
-            "open": "2030.0",
-            "high": "2045.0",
-            "low": "2025.0",
-            "close": "2040.0",
-            "volume": "123",
+            "d": "2024-01-02",
+            "o": "15000.0",
+            "h": "15100.0",
+            "l": "14950.0",
+            "c": "15050.0",
+            "v": "123",
+            "a": "456",
         },
         {
-            "date": "2024-01-03",
-            "open": "2040.0",
-            "high": "2050.0",
-            "low": "2030.0",
-            "close": "2045.0",
-            "volume": "321",
+            "d": "2024-01-03",
+            "o": "15050.0",
+            "h": "15200.0",
+            "l": "15000.0",
+            "c": "15150.0",
+            "v": "321",
+            "a": "654",
         },
-        {"date": "2024-01-04"},
-        {"date": "2024-01-05", "close": "not-a-number"},
-        {"date": "bad-date", "close": "1"},
-        {"date": "2024-01-06", "open": "bad", "close": "1"},
-        {},
+        {"d": "bad-date"},
     ]
-    body = f"var _GC=({json.dumps(payload)});"
+    body = (
+        "/*<script>location.href='//sina.com';</script>*/ "
+        f"var _x({json.dumps(payload)});"
+    )
     provider = SinaProvider()
     provider.client = FakeClient(FakeResponse(text=body))
 
-    bars = provider.commodity_daily("XAUUSD")
+    bars = provider.us_index_daily("IXIC")
 
     assert [bar.date for bar in bars] == [date(2024, 1, 2), date(2024, 1, 3)]
-    assert [(bar.open, bar.high, bar.low, bar.close) for bar in bars] == [
-        (2030.0, 2045.0, 2025.0, 2040.0),
-        (2040.0, 2050.0, 2030.0, 2045.0),
+    assert [
+        (bar.open, bar.high, bar.low, bar.close, bar.volume, bar.amount)
+        for bar in bars
+    ] == [
+        (15000.0, 15100.0, 14950.0, 15050.0, 123.0, 456.0),
+        (15050.0, 15200.0, 15000.0, 15150.0, 321.0, 654.0),
     ]
-    assert [bar.volume for bar in bars] == [123.0, 321.0]
 
 
 def _quote(code: str, fields: list[str]) -> str:
@@ -205,38 +327,6 @@ def test_sina_snapshots_maps_commodity_sge_and_fx_layouts() -> None:
     assert eur.low <= eur.last <= eur.high
 
 
-def test_cnbc_parses_global_daily_bars() -> None:
-    payload = {
-        "barData": {
-            "priceBars": [
-                {
-                    "tradeTime": "20261022000000",
-                    "open": "7600.0",
-                    "high": "7700.0",
-                    "low": "7550.0",
-                    "close": "7650.0",
-                    "volume": "100",
-                },
-                {
-                    "tradeTime": "20261023000000",
-                    "open": "7650.0",
-                    "high": "7680.0",
-                    "low": "7600.0",
-                    "close": "7660.0",
-                    "volume": "200",
-                },
-            ]
-        }
-    }
-    provider = CnbcProvider()
-    provider.client = FakeClient(FakeResponse(payload=payload))
-
-    bars = provider.daily("SPX")
-
-    assert [bar.date for bar in bars] == [date(2026, 10, 22), date(2026, 10, 23)]
-    assert [bar.close for bar in bars] == pytest.approx([7650.0, 7660.0])
-
-
 def test_sina_new_global_hk_and_cnh_snapshots() -> None:
     spx = [
         "标普500指数", "7653.9", "-0.12", "2026-10-24 00:08:37", "-9.49",
@@ -276,24 +366,31 @@ def test_sina_new_global_hk_and_cnh_snapshots() -> None:
     assert snapshots["USDCNH"].last == pytest.approx(6.6699)
 
 
-def test_sge_au9999_daily_normalizes_high_and_low() -> None:
-    payload = {
-        "time": [
-            ["2024-01-02", "470.0", "475.0", "468.0", "472.0"],
-            ["2024-01-03", "480.0", "478.0", "479.0", "479.5"],
+def test_sina_copper_and_usdchf_snapshots() -> None:
+    copper = [
+        "546.281", "", "546.650", "546.700", "550.850", "542.550",
+        "05:59:45", "548.100", "548.300", "0", "2", "1", "2026-12-19", "美铜", "0",
+    ]
+    chf = [
+        "06:00:00", "0.869100", "0.869400", "0.869100", "56", "0.866900",
+        "0.870200", "0.864600", "0.869100", "美元兑瑞士法郎即期汇率",
+    ]
+    text = "\n".join(
+        [
+            f'var hq_str_hf_HG="{",".join(copper)}";',
+            f'var hq_str_fx_susdchf="{",".join(chf)}";',
         ]
-    }
-    provider = SgeProvider()
-    provider.client = FakeClient(FakeResponse(payload=payload))
-
-    bars = provider.au9999_daily()
-
-    assert [bar.date for bar in bars] == [date(2024, 1, 2), date(2024, 1, 3)]
-    assert [(bar.high, bar.low) for bar in bars] == [(475.0, 468.0), (480.0, 478.0)]
-    assert all(
-        bar.low <= min(bar.open, bar.close) and bar.high >= max(bar.open, bar.close)
-        for bar in bars
     )
+    provider = SinaProvider()
+    provider.client = FakeClient(FakeResponse(content=text.encode("gb18030")))
+    snapshots = provider.snapshots(["COPPER", "USDCHF"])
+    assert snapshots["COPPER"].last == pytest.approx(5.46281)
+    assert snapshots["COPPER"].prev_close == pytest.approx(5.481)
+    assert snapshots["COPPER"].high == pytest.approx(5.5085)
+    assert snapshots["COPPER"].low == pytest.approx(5.4255)
+    assert snapshots["USDCHF"].last == pytest.approx(0.8691)
+    assert snapshots["USDCHF"].high == pytest.approx(0.8702)
+    assert snapshots["USDCHF"].low == pytest.approx(0.8646)
 
 
 def test_treasury_yields_merge_years_and_sort_dates() -> None:

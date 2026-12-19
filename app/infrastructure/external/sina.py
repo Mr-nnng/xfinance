@@ -1,4 +1,4 @@
-"""Sina Finance: global futures daily bars and realtime snapshots."""
+"""Sina Finance: US index daily bars and realtime snapshots."""
 
 from __future__ import annotations
 
@@ -14,26 +14,23 @@ from ...domain.models import Bar, Level, Snapshot
 from .base import LiveProvider, ProviderError
 
 _QUOTE_URL = "https://hq.sinajs.cn/list={codes}"
-_FUTURES_URL = (
-    "https://stock.finance.sina.com.cn/futures/api/jsonp.php/"
-    "var%20_{symbol}/GlobalFuturesService.getGlobalFuturesDailyKLine?symbol={symbol}"
+_US_INDEX_URL = (
+    "https://stock.finance.sina.com.cn/usstock/api/jsonp.php/"
+    "var%20_x/US_MinKService.getDailyK?symbol={symbol}"
 )
 _HEADERS = {
     "Referer": "https://finance.sina.com.cn/",
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) xfinance/0.1",
 }
-_FUTURES_CODES = {
-    "XAUUSD": "GC",
-    "XAGUSD": "SI",
-    "WTIUSD": "CL",
-    "BRENTUSD": "OIL",
-}
+_US_INDEX_CODES = {"IXIC": ".IXIC"}
 _REALTIME_CODES = {
     "XAUUSD": "hf_GC",
     "XAGUSD": "hf_SI",
     "WTIUSD": "hf_CL",
     "BRENTUSD": "hf_OIL",
+    "COPPER": "hf_HG",
 }
+_COMMODITY_SCALE = {"COPPER": 0.01}
 _FX_CODES = {
     "USDCNY": ("USDCNY", False),
     "USDJPY": ("USDJPY", False),
@@ -41,6 +38,7 @@ _FX_CODES = {
     "USDGBP": ("GBPUSD", True),
     "USDCNH": ("fx_susdcnh", False),
     "USDHKD": ("fx_susdhkd", False),
+    "USDCHF": ("fx_susdchf", False),
     "EURUSD": ("fx_seurusd", False),
     "GBPUSD": ("fx_sgbpusd", False),
 }
@@ -61,27 +59,28 @@ class SinaProvider(LiveProvider):
     def __init__(self, timeout: float = 8.0) -> None:
         self.client = httpx.Client(timeout=timeout, headers=_HEADERS)
 
-    def commodity_daily(self, symbol: str) -> list[Bar]:
-        code = _FUTURES_CODES.get(symbol)
+    def us_index_daily(self, symbol: str) -> list[Bar]:
+        code = _US_INDEX_CODES.get(symbol)
         if code is None:
             raise ProviderError(f"新浪不提供 {symbol} 日线")
         try:
-            response = self.client.get(_FUTURES_URL.format(symbol=code))
+            response = self.client.get(_US_INDEX_URL.format(symbol=code))
             response.raise_for_status()
-            match = _JSONP_RE.match(response.text)
+            match = _JSONP_RE.match(response.text.strip())
             payload = json.loads(match.group(1) if match else response.text)
         except Exception as error:  # pragma: no cover - network dependent
-            logger.warning("Sina futures request failed for {}: {}", symbol, error)
-            raise ProviderError(f"新浪商品源不可用: {error}") from error
+            logger.warning("Sina US index request failed for {}: {}", symbol, error)
+            raise ProviderError(f"新浪美股指数源不可用: {error}") from error
         bars: list[Bar] = []
         for row in payload:
             try:
-                day = date.fromisoformat(row["date"])
-                close = float(row["close"])
-                open_ = float(row.get("open") or close)
-                high = float(row.get("high") or close)
-                low = float(row.get("low") or close)
-                volume = float(row.get("volume") or 0.0)
+                day = date.fromisoformat(row["d"])
+                open_ = float(row["o"])
+                high = float(row["h"])
+                low = float(row["l"])
+                close = float(row["c"])
+                volume = float(row.get("v") or 0.0)
+                amount = float(row.get("a") or 0.0)
             except (KeyError, TypeError, ValueError):
                 continue
             bars.append(
@@ -92,6 +91,7 @@ class SinaProvider(LiveProvider):
                     low=low,
                     close=close,
                     volume=volume,
+                    amount=amount,
                 )
             )
         if not bars:
@@ -124,7 +124,11 @@ class SinaProvider(LiveProvider):
         output: dict[str, Snapshot] = {}
         for symbol in symbols:
             if symbol in _REALTIME_CODES:
-                snapshot = _parse_commodity(symbol, raw.get(_REALTIME_CODES[symbol]))
+                snapshot = _parse_commodity(
+                    symbol,
+                    raw.get(_REALTIME_CODES[symbol]),
+                    _COMMODITY_SCALE.get(symbol, 1.0),
+                )
             elif symbol in _FX_CODES:
                 code, invert = _FX_CODES[symbol]
                 snapshot = _parse_fx(symbol, raw.get(code), invert)
@@ -148,7 +152,9 @@ class SinaProvider(LiveProvider):
         self.client.close()
 
 
-def _parse_commodity(symbol: str, value: str | None) -> Snapshot | None:
+def _parse_commodity(
+    symbol: str, value: str | None, scale: float = 1.0
+) -> Snapshot | None:
     if not value:
         return None
     parts = value.split(",")
@@ -158,15 +164,21 @@ def _parse_commodity(symbol: str, value: str | None) -> Snapshot | None:
     previous = _float(parts, 7) or last
     if last is None or last <= 0:
         return None
+    last *= scale
+    if previous is not None:
+        previous *= scale
+    open_ = _float(parts, 8)
+    high = _float(parts, 4)
+    low = _float(parts, 5)
     step = last * 0.001
     return Snapshot(
         symbol=symbol,
         name=parts[13] or symbol,
         last=last,
         prev_close=previous,
-        open=_float(parts, 8) or last,
-        high=_float(parts, 4) or last,
-        low=_float(parts, 5) or last,
+        open=open_ * scale if open_ is not None else last,
+        high=high * scale if high is not None else last,
+        low=low * scale if low is not None else last,
         volume=_float(parts, 9) or 0.0,
         amount=0.0,
         ts=_timestamp(parts[12] if len(parts) > 12 else "", parts[6] if len(parts) > 6 else ""),

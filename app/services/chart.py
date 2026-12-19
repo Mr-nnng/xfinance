@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from datetime import timedelta
+from collections.abc import Mapping, Sequence
+from datetime import date, timedelta
 
 from ..domain.catalog import (
     COMMODITY_SERIES,
@@ -19,12 +19,12 @@ from ..domain.stats import downsample_bars
 from .errors import BadRequest, DataUnavailable
 
 RANGES: dict[str, int | None] = {
-    "1m": 31,
-    "3m": 92,
-    "6m": 183,
     "1y": 366,
     "3y": 1096,
     "5y": 1830,
+    "8y": 2922,
+    "10y": 3653,
+    "20y": 7305,
     "max": None,
 }
 DEFAULT_INDICATORS = "ma:20,ma:60,boll:20"
@@ -152,6 +152,8 @@ class ChartService:
     ) -> tuple[list[Bar], str | None]:
         if not meta.quotable:
             return list(bars), None
+        if numeraire.kind == "fiat" and meta.currency == numeraire.currency:
+            return list(bars), None
         book, book_error = self._factor_book(meta, numeraire)
         if book is None:
             return [], book_error
@@ -232,15 +234,19 @@ def _period(argument: str, default: int) -> int:
     return value
 
 
-def _range_start(bars: list[Bar], range_key: str) -> int:
+def range_start(dates: Sequence[date], range_key: str) -> int:
     days = RANGES[range_key]
-    if days is None or not bars:
+    if days is None or not dates:
         return 0
-    cutoff = bars[-1].date - timedelta(days=days)
-    for index, bar in enumerate(bars):
-        if bar.date >= cutoff:
+    cutoff = dates[-1] - timedelta(days=days)
+    for index, day in enumerate(dates):
+        if day >= cutoff:
             return index
     return 0
+
+
+def _range_start(bars: list[Bar], range_key: str) -> int:
+    return range_start([bar.date for bar in bars], range_key)
 
 
 def _compute_indicators(bars: list[Bar], spec: Mapping[str, object]) -> dict:

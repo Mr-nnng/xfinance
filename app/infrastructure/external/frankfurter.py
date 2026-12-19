@@ -11,7 +11,7 @@ from ...domain.models import Bar
 from .base import LiveProvider, ProviderError
 
 _ENDPOINT = "https://api.frankfurter.dev/v1"
-_SYMBOLS = ("CNY", "JPY", "EUR", "GBP", "HKD")
+_SYMBOLS = ("CNY", "JPY", "EUR", "GBP", "HKD", "CHF")
 _SERIES = {currency: f"USD{currency}" for currency in _SYMBOLS}
 
 
@@ -23,7 +23,7 @@ class FrankfurterProvider(LiveProvider):
             timeout=timeout, follow_redirects=True, headers={"User-Agent": "xfinance/0.1"}
         )
 
-    def daily(self, *, years: int = 6, end: date | None = None) -> dict[str, list[Bar]]:
+    def daily(self, *, years: int = 30, end: date | None = None) -> dict[str, list[Bar]]:
         end = end or date.today()
         start = end - timedelta(days=365 * years)
         url = f"{_ENDPOINT}/{start.isoformat()}..{end.isoformat()}"

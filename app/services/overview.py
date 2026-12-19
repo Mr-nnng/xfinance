@@ -13,7 +13,7 @@ from ..domain.catalog import (
     OVERVIEW_INDICES,
     OVERVIEW_YIELDS,
 )
-from ..domain.models import SeriesMeta, Snapshot
+from ..domain.models import Bar, SeriesMeta, Snapshot
 from .context import Services
 
 CARD_RANGE_DAYS = 45
@@ -131,9 +131,14 @@ class OverviewService:
 
     def _custom_cards(self) -> list[dict]:
         cards: list[dict] = []
+        memo: dict[tuple[str, int | None], tuple[SeriesMeta, list[Bar]]] = {}
         for record in self.s.indices.list()[:8]:
             try:
-                payload = self.s.expressions.chart(record.id, range_key="6m", window=60)
+                cards.append(
+                    self.s.expressions.card(
+                        record.id, range_key="1y", window=60, memo=memo
+                    )
+                )
             except Exception as error:
                 cards.append(
                     {
@@ -143,19 +148,6 @@ class OverviewService:
                         "error": str(error),
                     }
                 )
-                continue
-            stats = payload["stats"]
-            cards.append(
-                {
-                    "id": record.id,
-                    "name": record.name,
-                    "expression": record.expression,
-                    "last": stats["last"],
-                    "change_pct": stats["change_pct"],
-                    "percentile": stats["percentile"],
-                    "spark": [bar["close"] for bar in payload["bars"]],
-                }
-            )
         return cards
 
     # -- sync ----------------------------------------------------------

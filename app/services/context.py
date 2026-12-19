@@ -14,6 +14,7 @@ from ..config import Settings
 from ..infrastructure.cache import TTLCache
 from ..infrastructure.sources import ExternalSources
 from ..repositories.bars import BarsRepository
+from ..repositories.fundamentals import FundamentalsRepository
 from ..repositories.indices import CustomIndexRepository
 from ..repositories.securities import SecuritiesRepository
 from ..repositories.sync_state import SyncStateRepository
@@ -50,6 +51,7 @@ class Services:
         self.settings = app.settings
         self.sources = app.sources
         self.bars = BarsRepository(session)
+        self.fundamentals = FundamentalsRepository(session)
         self.securities = SecuritiesRepository(session)
         self.watchlist = WatchlistRepository(session)
         self.indices = CustomIndexRepository(session)
@@ -57,6 +59,7 @@ class Services:
 
         from .chart import ChartService
         from .expressions import ExpressionService
+        from .fundamentals import FundamentalsService
         from .market import MarketService
         from .overview import OverviewService
         from .sync import SyncService
@@ -66,6 +69,7 @@ class Services:
         self.market = MarketService(self)
         self.chart = ChartService(self)
         self.expressions = ExpressionService(self)
+        self.fundamentals_service = FundamentalsService(self)
         self.overview = OverviewService(self)
         self.tools = ToolsService(self)
 

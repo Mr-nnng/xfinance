@@ -32,6 +32,7 @@ NUMERAIRES: tuple[Numeraire, ...] = (
     Numeraire("EUR", "欧元", "法币", "欧元", "fiat", series="USDEUR", currency="EUR"),
     Numeraire("GBP", "英镑", "法币", "英镑", "fiat", series="USDGBP", currency="GBP"),
     Numeraire("HKD", "港币", "法币", "港币", "fiat", series="USDHKD", currency="HKD"),
+    Numeraire("CHF", "瑞郎", "法币", "瑞郎", "fiat", series="USDCHF", currency="CHF"),
     Numeraire("XAU", "黄金", "贵金属", "盎司", "asset", series="XAUUSD", currency="USD"),
     Numeraire(
         "XAU_CNY_G",
@@ -57,6 +58,7 @@ FX_SERIES: dict[str, tuple[str, str]] = {
     "USDEUR": ("美元/欧元", "EUR"),
     "USDGBP": ("美元/英镑", "GBP"),
     "USDHKD": ("美元/港币", "HKD"),
+    "USDCHF": ("美元/瑞郎", "CHF"),
 }
 
 COMMODITY_SERIES: dict[str, tuple[str, str, str]] = {
@@ -65,6 +67,7 @@ COMMODITY_SERIES: dict[str, tuple[str, str, str]] = {
     "WTIUSD": ("WTI 原油", "美元/桶", "USD"),
     "BRENTUSD": ("布伦特原油当月连续", "美元/桶", "USD"),
     "AU9999": ("黄金9999", "元/克", "CNY"),
+    "COPPER": ("COMEX 铜", "美元/磅", "USD"),
 }
 
 # Offshore CNY has no ECB/Frankfurter series; it comes from a separate provider.
@@ -178,6 +181,7 @@ OVERVIEW_FX: tuple[str, ...] = (
     "USDCNY",
     "USDCNH",
     "USDHKD",
+    "USDCHF",
 )
 OVERVIEW_COMMODITIES: tuple[str, ...] = (
     "XAUUSD",
@@ -185,6 +189,7 @@ OVERVIEW_COMMODITIES: tuple[str, ...] = (
     "WTIUSD",
     "BRENTUSD",
     "AU9999",
+    "COPPER",
 )
 OVERVIEW_YIELDS: tuple[str, ...] = (
     "UST1Y",

@@ -24,7 +24,17 @@ from ...domain.catalog import (
     normalize_symbol,
     series_meta,
 )
-from ...domain.models import Bar, Level, SeriesMeta, Snapshot, Timeframe
+from ...domain.fundamentals import period_type
+from ...domain.models import (
+    Bar,
+    DividendRecord,
+    FinancialReport,
+    Level,
+    QuotePoint,
+    SeriesMeta,
+    Snapshot,
+    Timeframe,
+)
 from ...domain.series import resample_bars
 
 _START = date(2021, 1, 4)
@@ -75,8 +85,10 @@ _BASE: dict[str, float] = {
     "HSI": 23093.37,
     "USDCNH": 6.6699,
     "USDHKD": 7.80,
+    "USDCHF": 0.87,
     "EURUSD": 1.1194,
     "GBPUSD": 1.3370,
+    "COPPER": 5.1,
 }
 
 _FACTOR_CACHE: dict[tuple[date, date], tuple[list[float], list[float]]] = {}
@@ -188,6 +200,75 @@ class DemoProvider:
         for symbol, (name, kind) in FEATURED.items():
             rows.append((symbol, name, kind, symbol[:2], "main"))
         return rows
+
+    def financial_reports(self, symbol: str) -> list[FinancialReport]:
+        symbol = normalize_symbol(symbol)
+        seed = _seed(symbol)
+        shares = 800_000_000.0 + (seed % 900) * 1_000_000.0
+        book_per_share = 8.0 + (seed % 400) / 100.0
+        quarter_profit = 200_000_000.0 + (seed % 500) * 1_000_000.0
+        reports: list[FinancialReport] = []
+        for year in range(2016, self.as_of.year + 1):
+            cumulative = 0.0
+            for month, day in ((3, 31), (6, 30), (9, 30), (12, 31)):
+                report_date = date(year, month, day)
+                if report_date > self.as_of:
+                    continue
+                quarter_factor = 1.0 + 0.05 * ((month // 3 + seed + year) % 3)
+                cumulative += quarter_profit * quarter_factor
+                notice_offset = 30 if month != 12 else 110
+                notice_date = report_date + timedelta(days=notice_offset)
+                equity = shares * (
+                    book_per_share + 0.6 * (year - 2016) + 0.05 * (month // 3)
+                )
+                reports.append(
+                    FinancialReport(
+                        symbol=symbol,
+                        report_date=report_date,
+                        period_type=period_type(report_date),
+                        notice_date=notice_date,
+                        currency="CNY",
+                        parent_net_profit_cum=round(cumulative, 2),
+                        parent_equity=round(equity, 2),
+                        total_shares=shares,
+                        bps=round(equity / shares, 4),
+                        roe_reported=round(cumulative / equity * 100.0, 3),
+                        source=self.source,
+                    )
+                )
+        return reports
+
+    def dividends(self, symbol: str) -> list[DividendRecord]:
+        symbol = normalize_symbol(symbol)
+        seed = _seed(symbol)
+        base_price = _BASE.get(symbol, 15.0)
+        cash = max(0.05, round(base_price * (0.012 + (seed % 50) / 5000.0), 3))
+        records: list[DividendRecord] = []
+        for year in range(2017, self.as_of.year + 1):
+            ex_date = date(year, 6, 20)
+            if ex_date > self.as_of:
+                continue
+            records.append(
+                DividendRecord(
+                    symbol=symbol,
+                    report_date=date(year - 1, 12, 31),
+                    ex_dividend_date=ex_date,
+                    cash_per_share_pretax=cash,
+                    progress="实施分配",
+                    source=self.source,
+                )
+            )
+        return records
+
+    def benchmark_pe(self) -> list[QuotePoint]:
+        days = _weekdays(_START, self.as_of)
+        return [
+            QuotePoint(
+                day,
+                round(13.0 + 1.8 * math.sin(index / 130.0) + 0.5 * math.sin(index / 31.0), 2),
+            )
+            for index, day in enumerate(days)
+        ]
 
     def search(self, query: str, limit: int = 20) -> list[SeriesMeta]:
         text = query.strip().lower()

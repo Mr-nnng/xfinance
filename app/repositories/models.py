@@ -69,3 +69,44 @@ class SyncStateRow(Base):
     key: Mapped[str] = mapped_column(String(96), primary_key=True)
     fetched_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     note: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+
+
+class FinancialReportRow(Base):
+    __tablename__ = "financial_reports"
+
+    symbol: Mapped[str] = mapped_column(String(24), primary_key=True)
+    report_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    period_type: Mapped[str] = mapped_column(String(4), nullable=False)
+    notice_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CNY")
+    parent_net_profit_cum: Mapped[float | None] = mapped_column(Float, nullable=True)
+    parent_equity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    total_shares: Mapped[float | None] = mapped_column(Float, nullable=True)
+    bps: Mapped[float | None] = mapped_column(Float, nullable=True)
+    roe_reported: Mapped[float | None] = mapped_column(Float, nullable=True)
+    source: Mapped[str] = mapped_column(String(24), nullable=False, default="eastmoney")
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class DividendRow(Base):
+    __tablename__ = "dividends"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    symbol: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
+    report_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    ex_dividend_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    cash_per_share_pretax: Mapped[float] = mapped_column(Float, nullable=False)
+    progress: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    source: Mapped[str] = mapped_column(String(24), nullable=False, default="eastmoney")
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class IndexValuationRow(Base):
+    __tablename__ = "index_valuations"
+
+    index_symbol: Mapped[str] = mapped_column(String(24), primary_key=True)
+    metric: Mapped[str] = mapped_column(String(16), primary_key=True)
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    value: Mapped[float] = mapped_column(Float, nullable=False)
+    source: Mapped[str] = mapped_column(String(24), nullable=False, default="csindex")
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

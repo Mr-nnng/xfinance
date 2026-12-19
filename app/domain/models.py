@@ -10,6 +10,7 @@ Kind = Literal["stock", "etf", "lof", "index", "fx", "commodity", "yield"]
 Timeframe = Literal["1d", "1w", "1m"]
 Adjust = Literal["none", "qfq", "hfq"]
 ChartType = Literal["candlestick", "line"]
+PeriodType = Literal["Q1", "H1", "Q3", "FY"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,3 +99,32 @@ class StoredCustomIndex:
     id: int
     name: str
     expression: str
+
+
+@dataclass(frozen=True, slots=True)
+class FinancialReport:
+    symbol: str
+    report_date: date
+    period_type: PeriodType
+    notice_date: date | None = None
+    currency: str = "CNY"
+    parent_net_profit_cum: float | None = None
+    parent_equity: float | None = None
+    total_shares: float | None = None
+    bps: float | None = None
+    roe_reported: float | None = None
+    source: str = "eastmoney"
+
+    @property
+    def available_date(self) -> date:
+        return self.notice_date or self.report_date
+
+
+@dataclass(frozen=True, slots=True)
+class DividendRecord:
+    symbol: str
+    report_date: date | None
+    ex_dividend_date: date | None
+    cash_per_share_pretax: float
+    progress: str = ""
+    source: str = "eastmoney"

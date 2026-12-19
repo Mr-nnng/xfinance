@@ -120,19 +120,30 @@ class MarketService:
     # -- bars ----------------------------------------------------------
 
     def bars(
-        self, raw_symbol: str, timeframe: Timeframe = "1d", adjust: str = "none"
+        self,
+        raw_symbol: str,
+        timeframe: Timeframe = "1d",
+        adjust: str = "none",
+        *,
+        tail: int | None = None,
     ) -> tuple[SeriesMeta, list[Bar], str]:
         meta = self.meta(raw_symbol)
         if meta.market in _A_SHARE_MARKETS and meta.kind in _PRICE_KINDS:
-            bars, source = self.s.sync.ensure_equity(meta.symbol, timeframe, adjust)
+            bars, source = self.s.sync.ensure_equity(
+                meta.symbol, timeframe, adjust, tail=tail
+            )
         else:
-            bars, source = self.s.sync.ensure_series(meta.symbol, timeframe=timeframe)
+            bars, source = self.s.sync.ensure_series(
+                meta.symbol, timeframe=timeframe, tail=tail
+            )
         if not bars:
             raise NotFound(f"{meta.symbol} 暂无 K 线数据")
         return meta, bars, source
 
-    def daily(self, raw_symbol: str) -> tuple[SeriesMeta, list[Bar], str]:
-        return self.bars(raw_symbol, "1d", "none")
+    def daily(
+        self, raw_symbol: str, *, tail: int | None = None
+    ) -> tuple[SeriesMeta, list[Bar], str]:
+        return self.bars(raw_symbol, "1d", "none", tail=tail)
 
     # -- snapshots -----------------------------------------------------
 

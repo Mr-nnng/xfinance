@@ -4,6 +4,7 @@ from contextlib import nullcontext
 from datetime import date
 
 from app.domain.models import Bar
+from app.infrastructure.external.base import FetchedBars
 from app.services.sync import SyncService
 
 
@@ -75,3 +76,21 @@ def test_equity_falls_back_to_cached_bars_with_source() -> None:
     bars, source = service.ensure_equity("SH600519")
     assert len(bars) == 1
     assert source == "tdx"
+
+
+class RecordingSources(FakeSources):
+    def __init__(self) -> None:
+        self.counts: list[int] = []
+
+    def equity_bars(self, _symbol, _timeframe, _adjust, count=1600):
+        self.counts.append(count)
+        return FetchedBars([Bar(date(2026, 10, 22), 1.0, 1.0, 1.0, 1.0)], "tdx")
+
+
+def test_equity_asks_for_full_daily_history() -> None:
+    services = FakeServices("tdx")
+    services.sources = RecordingSources()
+    bars, source = SyncService(services).ensure_equity("SH600519")
+    assert len(bars) == 1
+    assert source == "tdx"
+    assert services.sources.counts == [10000]

@@ -28,7 +28,7 @@ class TreasuryProvider(LiveProvider):
     def __init__(self, timeout: float = 12.0) -> None:
         self.client = httpx.Client(timeout=timeout, headers=_HEADERS)
 
-    def yields(self, *, years: int = 6, end: date | None = None) -> dict[str, list[Bar]]:
+    def yields(self, *, years: int = 37, end: date | None = None) -> dict[str, list[Bar]]:
         end = end or date.today()
         calendar = list(range(end.year - years + 1, end.year + 1))
         with ThreadPoolExecutor(max_workers=min(4, len(calendar))) as executor:

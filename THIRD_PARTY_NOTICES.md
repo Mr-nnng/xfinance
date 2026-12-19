@@ -19,8 +19,8 @@ dependency and is not redistributed by this project.
 
 ## Market data
 
-Market data is fetched from 通达信公开行情协议、Frankfurter / ECB、新浪财经、上海黄金交易所 and
-the U.S. Department of the Treasury. Each source keeps its own terms. This project does
+Market data is fetched from 通达信公开行情协议、Frankfurter / ECB、新浪财经、东方财富、
+中证指数有限公司 and the U.S. Department of the Treasury. Each source keeps its own terms. This project does
 not grant any right to redistribute their data.
 
 ## Fonts and assets

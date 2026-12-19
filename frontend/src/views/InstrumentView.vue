@@ -13,6 +13,7 @@ import {
 import { useChartPrefs } from '../composables/useChartPrefs'
 import { useToast } from '../composables/useToast'
 import PriceChart from '../components/PriceChart.vue'
+import RatioChart from '../components/RatioChart.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -23,9 +24,11 @@ const symbol = computed(() => String(route.params.symbol || '').toUpperCase())
 const meta = ref(null)
 const snapshot = ref(null)
 const chart = ref(null)
+const ratios = ref(null)
 const numeraires = ref([])
 const loading = ref(true)
 const chartLoading = ref(false)
+const ratiosLoading = ref(false)
 const error = ref('')
 const snapshotError = ref('')
 const indicatorOpen = ref(false)
@@ -37,6 +40,7 @@ const range = ref('1y')
 const normalize = ref(false)
 const numeraire = ref('CNY')
 let controller = null
+let ratiosController = null
 let snapshotTimer = null
 let snapController = null
 
@@ -57,6 +61,8 @@ const sourceLabel = {
   treasury: '美国财政部',
   cnbc: 'CNBC',
   sge: '上金所',
+  eastmoney: '东方财富',
+  csindex: '中证指数',
   cache: '缓存',
   expression: '表达式',
 }
@@ -79,6 +85,11 @@ const hasVolume = computed(
       ['SH', 'SZ', 'BJ'].includes(meta.value?.market)),
 )
 const canAdjust = computed(() => ['stock', 'etf', 'lof'].includes(meta.value?.kind))
+const isRatioStock = computed(
+  () =>
+    meta.value?.kind === 'stock' &&
+    ['SH', 'SZ', 'BJ'].includes(meta.value?.market),
+)
 const isYield = computed(() => meta.value?.kind === 'yield')
 const hasOrderBook = computed(() => ['stock', 'etf', 'lof'].includes(meta.value?.kind))
 const showVolume = computed(() => prefs.volume && hasVolume.value)
@@ -166,12 +177,12 @@ const bookMax = computed(() => {
 })
 
 const rangeOptions = [
-  ['1m', '1月'],
-  ['3m', '3月'],
-  ['6m', '6月'],
   ['1y', '1年'],
   ['3y', '3年'],
   ['5y', '5年'],
+  ['8y', '8年'],
+  ['10y', '10年'],
+  ['20y', '20年'],
   ['max', '全部'],
 ]
 const timeframeOptions = [
@@ -251,8 +262,32 @@ async function loadNumeraires() {
       { id: 'EUR', label: '欧元', group: '法币', unit: '欧元' },
       { id: 'GBP', label: '英镑', group: '法币', unit: '英镑' },
       { id: 'HKD', label: '港币', group: '法币', unit: '港币' },
+      { id: 'CHF', label: '瑞郎', group: '法币', unit: '瑞郎' },
       { id: 'XAU', label: '黄金', group: '贵金属', unit: '盎司' },
     ]
+  }
+}
+
+async function loadRatios() {
+  ratiosController?.abort()
+  if (!isRatioStock.value) {
+    ratios.value = null
+    ratiosLoading.value = false
+    return
+  }
+  ratiosController = new AbortController()
+  ratiosLoading.value = true
+  try {
+    const response = await get(
+      `/instruments/${symbol.value}/ratios`,
+      { range: range.value },
+      ratiosController.signal,
+    )
+    ratios.value = response.data
+  } catch (requestError) {
+    if (requestError.name !== 'AbortError') ratios.value = null
+  } finally {
+    ratiosLoading.value = false
   }
 }
 
@@ -274,11 +309,12 @@ async function loadAll() {
   meta.value = null
   snapshot.value = null
   chart.value = null
+  ratios.value = null
   await loadNumeraires()
   try {
     await loadMeta()
     resetPricing()
-    await Promise.all([loadSnapshot(), loadChart()])
+    await Promise.all([loadSnapshot(), loadChart(), loadRatios()])
     document.title = `${meta.value.name} · xfinance`
   } catch (requestError) {
     error.value = requestError.message
@@ -328,8 +364,15 @@ watch(
   },
 )
 
-watch([timeframe, adjust, numeraire, normalize, range, indicatorSpec], () => {
+watch([timeframe, adjust, numeraire, normalize, indicatorSpec], () => {
   if (!loading.value && meta.value) loadChart()
+})
+
+watch(range, () => {
+  if (!loading.value && meta.value) {
+    loadChart()
+    loadRatios()
+  }
 })
 
 onMounted(async () => {
@@ -342,6 +385,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('click', onDocumentClick)
   window.clearTimeout(snapshotTimer)
   controller?.abort()
+  ratiosController?.abort()
   snapController?.abort()
   document.title = 'xfinance · 任意标的 × 任意硬通货'
 })
@@ -409,6 +453,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="detail-grid">
+        <div class="detail-main">
         <section class="chart-panel">
           <div class="chart-toolbar">
             <div class="toolbar-group">
@@ -529,6 +574,64 @@ onBeforeUnmount(() => {
             <span v-else>切换计价方式，观察同一段行情换一种尺度后的形状。</span>
           </div>
         </section>
+
+        <div v-if="isRatioStock" class="ratios-stack">
+          <div class="ratios-head">
+            <h2 class="panel-title">公司估值与回报</h2>
+            <span v-if="ratios" class="panel-sub">
+              {{ ratios.meta.report_date ? `财报 ${ratios.meta.report_date}` : '' }}
+              · 数据源 {{ sourceLabel[ratios.meta.source] || ratios.meta.source }}
+            </span>
+            <span v-else-if="ratiosLoading" class="panel-sub">加载中…</span>
+          </div>
+          <template v-if="ratios">
+            <RatioChart
+              :key="`${meta.symbol}-pe`"
+              title="市盈率"
+              :subtitle="`${meta.name} · 公司市盈率(TTM)`"
+              unit="倍"
+              primary-label="公司市盈率"
+              :primary="ratios.pe.points"
+              :benchmark="ratios.pe.benchmark"
+              :stats="ratios.pe.stats"
+              :times="ratios.times"
+              :from-time="chart?.bars?.[0]?.time"
+              :to-time="chart?.bars?.at(-1)?.time"
+              :empty-text="ratios.pe.status === 'loss' ? '公司当前亏损，暂无市盈率' : '暂无可计算市盈率'"
+            />
+            <RatioChart
+              :key="`${meta.symbol}-dividend`"
+              title="股息率"
+              :subtitle="`${meta.name} · 近 12 个月现金分红 / 股价`"
+              unit="%"
+              primary-label="公司股息率"
+              :primary="ratios.dividend_yield.points"
+              :stats="ratios.dividend_yield.stats"
+              :times="ratios.times"
+              :from-time="chart?.bars?.[0]?.time"
+              :to-time="chart?.bars?.at(-1)?.time"
+              percent
+              :empty-text="'暂无股息率数据'"
+            />
+            <RatioChart
+              :key="`${meta.symbol}-roe`"
+              title="ROE"
+              :subtitle="`${meta.name} · ROE(TTM)`"
+              unit="%"
+              primary-label="ROE(TTM)"
+              :primary="ratios.roe.points"
+              :times="ratios.times"
+              :from-time="chart?.bars?.[0]?.time"
+              :to-time="chart?.bars?.at(-1)?.time"
+              step
+              percent
+              :empty-text="'暂无可计算 ROE'"
+            />
+          </template>
+          <div v-else-if="ratiosLoading" class="chart-empty ratio-loading">正在加载公司估值…</div>
+          <div v-else class="tool-hint ratio-loading">公司估值数据暂不可用。</div>
+        </div>
+        </div>
 
         <aside class="side-panel">
           <section class="panel">

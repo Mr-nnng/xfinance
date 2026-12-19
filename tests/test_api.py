@@ -18,7 +18,7 @@ def test_numeraires_cover_hard_assets(client: TestClient) -> None:
     response = client.get("/api/meta/numeraires")
     assert response.status_code == 200
     ids = {item["id"] for item in response.json()["data"]}
-    assert {"CNY", "USD", "JPY", "EUR", "GBP", "HKD", "XAU", "XAU_CNY_G", "WTI", "BRENT", "XAG"} <= ids
+    assert {"CNY", "USD", "JPY", "EUR", "GBP", "HKD", "CHF", "XAU", "XAU_CNY_G", "WTI", "BRENT", "XAG"} <= ids
 
 
 def test_overview_shape(client: TestClient) -> None:
@@ -26,8 +26,10 @@ def test_overview_shape(client: TestClient) -> None:
     assert response.status_code == 200
     data = response.json()["data"]
     assert len(data["indices"]) == 8
-    assert len(data["fx"]) == 7
-    assert len(data["commodities"]) == 5
+    assert len(data["fx"]) == 8
+    assert len(data["commodities"]) == 6
+    assert data["fx"][-1]["meta"]["symbol"] == "USDCHF"
+    assert data["commodities"][-1]["meta"]["symbol"] == "COPPER"
     assert len(data["yields"]) == 5
     assert [card["meta"]["symbol"] for card in data["yields"]] == [
         "UST1Y",
@@ -100,6 +102,59 @@ def test_chart_downsampled_about_320(client: TestClient) -> None:
     ).json()["data"]
     assert len(payload["bars"]) <= 320
     assert payload["stats"]["points"] > len(payload["bars"])
+
+
+def test_company_ratios_support_long_ranges(client: TestClient) -> None:
+    response = client.get(
+        "/api/instruments/SH600519/ratios", params={"range": "1y"}
+    )
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["meta"]["symbol"] == "SH600519"
+    assert data["meta"]["report_date"]
+    assert data["pe"]["points"]
+    assert data["pe"]["stats"]["low"] < data["pe"]["stats"]["mean"]
+    assert data["pe"]["stats"]["mean"] < data["pe"]["stats"]["high"]
+    assert data["pe"]["benchmark"]["symbol"] == "SH000300"
+    assert data["pe"]["benchmark"]["points"]
+    assert data["dividend_yield"]["points"]
+    assert data["roe"]["points"]
+    chart = client.get(
+        "/api/instruments/SH600519/chart", params={"range": "5y"}
+    ).json()["data"]
+    ratios = client.get(
+        "/api/instruments/SH600519/ratios", params={"range": "5y"}
+    ).json()["data"]
+    chart_times = [bar["time"] for bar in chart["bars"]]
+    assert ratios["times"] == chart_times
+    assert [point["time"] for point in ratios["pe"]["points"]] == chart_times
+    assert [point["time"] for point in ratios["dividend_yield"]["points"]] == chart_times
+    assert [point["time"] for point in ratios["roe"]["points"]] == chart_times
+    assert [
+        point["time"] for point in ratios["pe"]["benchmark"]["points"]
+    ] == chart_times
+    for range_key in ("3y", "5y", "8y", "10y", "20y", "max"):
+        assert (
+            client.get(
+                "/api/instruments/SH600519/ratios",
+                params={"range": range_key},
+            ).status_code
+            == 200
+        )
+    for old_key in ("1m", "3m", "6m"):
+        assert (
+            client.get(
+                "/api/instruments/SH600519/ratios",
+                params={"range": old_key},
+            ).status_code
+            == 400
+        )
+
+
+def test_company_ratios_reject_non_stock(client: TestClient) -> None:
+    assert (
+        client.get("/api/instruments/SH510300/ratios").status_code == 400
+    )
 
 
 def test_yield_chart_is_not_converted(client: TestClient) -> None:
@@ -375,6 +430,8 @@ def test_default_watchlist_and_new_markets(client: TestClient) -> None:
         "SZ160723": ("嘉实原油LOF", "lof", "SZ", "CNY"),
         "SH600900": ("长江电力", "stock", "SH", "CNY"),
         "SH600938": ("中国海油", "stock", "SH", "CNY"),
+        "COPPER": ("COMEX 铜", "commodity", "GLOBAL", "USD"),
+        "USDCHF": ("美元/瑞郎", "fx", "FX", "CHF"),
     }
     for symbol, (name, kind, market, currency) in expected.items():
         meta = client.get(f"/api/instruments/{symbol}").json()["data"]
@@ -402,13 +459,23 @@ def test_chart_type_matches_available_ohlc(client: TestClient) -> None:
         "USDCNH",
         "XAUUSD",
         "AU9999",
+        "COPPER",
         "SZ160723",
     ]
     for symbol in candlesticks:
         meta = client.get(f"/api/instruments/{symbol}").json()["data"]
         assert meta["chart"] == "candlestick", symbol
 
-    lines = ["USDCNY", "EURUSD", "UST10Y"]
+    lines = ["USDCNY", "EURUSD", "USDCHF", "UST10Y"]
     for symbol in lines:
         meta = client.get(f"/api/instruments/{symbol}").json()["data"]
         assert meta["chart"] == "line", symbol
+
+
+def test_usdchf_can_use_chf_as_native_numeraire(client: TestClient) -> None:
+    payload = client.get(
+        "/api/instruments/USDCHF/chart", params={"range": "1y", "numeraire": "CHF"}
+    ).json()["data"]
+    assert payload["meta"]["numeraire"]["id"] == "CHF"
+    assert payload["meta"]["quoted"] is True
+    assert payload["bars"][-1]["close"] < 2

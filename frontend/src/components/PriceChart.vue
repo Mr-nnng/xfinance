@@ -169,6 +169,7 @@ function build() {
       visible: true,
       borderVisible: false,
       entireTextOnly: true,
+      minimumWidth: 68,
     },
     timeScale: {
       borderVisible: false,

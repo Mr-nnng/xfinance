@@ -7,6 +7,7 @@ import pytest
 from app.domain.catalog import normalize_symbol, numeraire_by_id, series_meta
 from app.domain.models import Bar, NumericSeries, SeriesMeta
 from app.domain.pricing import AsofSeries, FactorBook, quote_bars
+from app.services.chart import ChartService
 
 
 def make_bars(values: list[float], start: date = date(2026, 1, 5)) -> list[Bar]:
@@ -107,6 +108,15 @@ def test_quote_stock_into_cny_gold_grams() -> None:
         book(cny_per_usd=7.0, gold_cny_g=500.0),
     )
     assert quoted[0].close == pytest.approx(2.0)
+
+
+def test_same_currency_fiat_quote_skips_fx_history() -> None:
+    bars = make_bars([100.0, 110.0])
+    quoted, error = ChartService(None)._quote(  # type: ignore[arg-type]
+        stock_meta(), bars, numeraire_by_id("CNY")
+    )
+    assert error is None
+    assert [bar.close for bar in quoted] == [100.0, 110.0]
 
 
 def test_normalize_starts_at_one() -> None:

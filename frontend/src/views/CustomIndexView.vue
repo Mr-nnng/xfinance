@@ -19,10 +19,12 @@ const deleting = ref(false)
 let controller = null
 
 const rangeOptions = [
-  ['6m', '6月'],
   ['1y', '1年'],
   ['3y', '3年'],
   ['5y', '5年'],
+  ['8y', '8年'],
+  ['10y', '10年'],
+  ['20y', '20年'],
   ['max', '全部'],
 ]
 const windowOptions = [20, 60, 120, 250]

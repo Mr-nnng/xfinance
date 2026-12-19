@@ -25,10 +25,11 @@ from .external.base import (
     ProviderError,
     SourceUnavailable,
 )
-from .external.cnbc import CnbcProvider
 from .external.demo import DemoProvider
+from .external.csindex import CsIndexProvider
+from .external.eastmoney import EastMoneyProvider
+from .external.eastmoney_fundamentals import EastMoneyFundamentalsProvider
 from .external.frankfurter import FrankfurterProvider
-from .external.sge import SgeProvider
 from .external.sina import SinaProvider
 from .external.tdx import TdxProvider
 from .external.treasury import TreasuryProvider
@@ -57,7 +58,7 @@ class ExternalSources:
     # -- equities -----------------------------------------------------
 
     def equity_bars(
-        self, symbol: str, timeframe: Timeframe, adjust: str, count: int = 1600
+        self, symbol: str, timeframe: Timeframe, adjust: str, count: int = 10000
     ) -> FetchedBars:
         if self.mode == "demo":
             return FetchedBars(self.demo.bars(symbol, timeframe, adjust, count), "demo")
@@ -108,9 +109,53 @@ class ExternalSources:
             logger.warning("TDX code table failed: {}", error)
             return self.demo.securities()
 
+    def financial_reports(self, symbol: str) -> tuple[list, str]:
+        if self.mode == "demo":
+            return self.demo.financial_reports(symbol), "demo"
+        provider = self._provider(
+            "eastmoney_fundamentals",
+            lambda: EastMoneyFundamentalsProvider(self.settings.upstream_timeout),
+        )
+        try:
+            return provider.financial_reports(symbol), provider.source
+        except Exception as error:
+            if self.mode == "live":
+                raise SourceUnavailable(str(error)) from error
+            logger.warning("EastMoney fundamentals failed for {}: {}", symbol, error)
+            return self.demo.financial_reports(symbol), "demo"
+
+    def dividends(self, symbol: str) -> tuple[list, str]:
+        if self.mode == "demo":
+            return self.demo.dividends(symbol), "demo"
+        provider = self._provider(
+            "eastmoney_fundamentals",
+            lambda: EastMoneyFundamentalsProvider(self.settings.upstream_timeout),
+        )
+        try:
+            return provider.dividends(symbol), provider.source
+        except Exception as error:
+            if self.mode == "live":
+                raise SourceUnavailable(str(error)) from error
+            logger.warning("EastMoney dividends failed for {}: {}", symbol, error)
+            return self.demo.dividends(symbol), "demo"
+
+    def index_pe_history(self, index_code: str = "000300") -> tuple[list, str]:
+        if self.mode == "demo":
+            return self.demo.benchmark_pe(), "demo"
+        provider = self._provider(
+            "csindex", lambda: CsIndexProvider(self.settings.upstream_timeout)
+        )
+        try:
+            return provider.daily_pe(index_code), provider.source
+        except Exception as error:
+            if self.mode == "live":
+                raise SourceUnavailable(str(error)) from error
+            logger.warning("CSIndex PE history failed: {}", error)
+            return self.demo.benchmark_pe(), "demo"
+
     # -- fx / commodities / yields -----------------------------------
 
-    def fx_daily(self, *, years: int = 6) -> FetchedSeries:
+    def fx_daily(self, *, years: int = 30) -> FetchedSeries:
         demo = lambda: {
             symbol: self.demo.daily(symbol) for symbol in FX_SERIES
         }
@@ -139,38 +184,46 @@ class ExternalSources:
     def global_daily(self, symbol: str) -> FetchedBars:
         if self.mode == "demo":
             return FetchedBars(self.demo.daily(symbol), "demo")
+        if symbol == "IXIC":
+            provider = self._provider(
+                "sina", lambda: SinaProvider(self.settings.upstream_timeout)
+            )
+            try:
+                return FetchedBars(provider.us_index_daily(symbol), provider.source)
+            except Exception as error:
+                if self.mode == "live":
+                    raise SourceUnavailable(str(error)) from error
+                logger.warning("Sina US index unavailable for {}: {}", symbol, error)
+                return FetchedBars(self.demo.daily(symbol), "demo")
         provider = self._provider(
-            "cnbc", lambda: CnbcProvider(self.settings.upstream_timeout)
+            "eastmoney", lambda: EastMoneyProvider(self.settings.upstream_timeout)
         )
         try:
-            return FetchedBars(provider.daily(symbol), "cnbc")
+            return FetchedBars(provider.daily(symbol), provider.source)
         except Exception as error:
             if self.mode == "live":
                 raise SourceUnavailable(str(error)) from error
-            logger.warning("CNBC unavailable for {}: {}", symbol, error)
+            logger.warning("EastMoney unavailable for {}: {}", symbol, error)
             return FetchedBars(self.demo.daily(symbol), "demo")
 
     def commodity_daily(self, symbol: str) -> FetchedBars:
         if self.mode == "demo":
             return FetchedBars(self.demo.daily(symbol), "demo")
-        if symbol == "AU9999":
-            provider = self._provider("sge", lambda: SgeProvider(self.settings.upstream_timeout))
-            operation = provider.au9999_daily
-        elif symbol in COMMODITY_SERIES:
-            provider = self._provider("sina", lambda: SinaProvider(self.settings.upstream_timeout))
-            operation = lambda: provider.commodity_daily(symbol)
-        else:
+        if symbol not in COMMODITY_SERIES:
             raise SourceUnavailable(f"没有 {symbol} 的商品数据源")
+        provider = self._provider(
+            "eastmoney", lambda: EastMoneyProvider(self.settings.upstream_timeout)
+        )
         try:
-            bars = operation()
+            bars = provider.daily(symbol)
             return FetchedBars(bars, provider.source)
         except Exception as error:
             if self.mode == "live":
                 raise SourceUnavailable(str(error)) from error
-            logger.warning("Commodity source failed for {}: {}", symbol, error)
+            logger.warning("EastMoney commodity source failed for {}: {}", symbol, error)
             return FetchedBars(self.demo.daily(symbol), "demo")
 
-    def yields_daily(self, *, years: int = 6) -> FetchedSeries:
+    def yields_daily(self, *, years: int = 37) -> FetchedSeries:
         demo = lambda: {
             code: self.demo.daily(code) for _column, code, _name in YIELD_TENORS
         }
