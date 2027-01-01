@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
@@ -51,6 +51,21 @@ class BarsRepository:
             self.session.execute(statement)
         self.session.commit()
         return len(payload)
+
+    def replace(
+        self, symbol: str, timeframe: str, adjust: str, bars: list[Bar]
+    ) -> int:
+        self.session.execute(
+            delete(BarRow).where(
+                BarRow.symbol == symbol,
+                BarRow.timeframe == timeframe,
+                BarRow.adjust == adjust,
+            )
+        )
+        if not bars:
+            self.session.commit()
+            return 0
+        return self.upsert(symbol, timeframe, adjust, bars)
 
     def fetch(
         self,

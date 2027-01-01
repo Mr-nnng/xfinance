@@ -48,14 +48,19 @@ def purge_demo_cache(session_factory) -> dict[str, int]:
                 parts = key.split(":")
                 if len(parts) >= 4:
                     bar_targets.add((parts[1], parts[2], parts[3]))
-            elif key == "series:fx":
+                continue
+            rest = key.removeprefix("series:")
+            version, sep, remainder = rest.partition(":")
+            if sep and version.startswith("v") and version[1:].isdigit():
+                rest = remainder
+            if rest == "fx":
                 for symbol in set(FX_SERIES) | set(INVERSE_FX_SERIES):
                     bar_targets.add((symbol, "1d", "none"))
-            elif key == "series:yields":
+            elif rest == "yields":
                 for _column, code, _name in YIELD_TENORS:
                     bar_targets.add((code, "1d", "none"))
-            elif key.startswith(("series:fx:", "series:commodity:", "series:cnbc:")):
-                bar_targets.add((key.split(":", 2)[2], "1d", "none"))
+            elif rest.startswith(("fx:", "commodity:", "cnbc:")):
+                bar_targets.add((rest.split(":", 1)[1], "1d", "none"))
             elif key.startswith("securities:"):
                 clear_securities = True
         for symbol, timeframe, adjust in bar_targets:

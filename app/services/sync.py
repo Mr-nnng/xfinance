@@ -66,7 +66,7 @@ class SyncService:
             try:
                 fetched = self.s.sources.equity_bars(symbol, timeframe, adjust, count)
                 self._guard_source(fetched.source)
-                self.s.bars.upsert(symbol, timeframe, adjust, fetched.bars)
+                self.s.bars.replace(symbol, timeframe, adjust, fetched.bars)
                 self.s.sync_state.touch(key, fetched.source)
                 return self._read_bars(symbol, timeframe, adjust, tail), fetched.source
             except Exception as error:
@@ -133,7 +133,7 @@ class SyncService:
                 fetched: FetchedSeries = loader()
                 self._guard_source(fetched.source)
                 for item_symbol, bars in fetched.series.items():
-                    self.s.bars.upsert(item_symbol, "1d", "none", bars)
+                    self.s.bars.replace(item_symbol, "1d", "none", bars)
                 self.s.sync_state.touch(group_key, fetched.source)
                 loaded = self._read_bars(symbol, "1d", "none", tail)
                 if not loaded:
@@ -148,21 +148,21 @@ class SyncService:
     def _series_plan(self, symbol: str):
         if symbol in CNBC_SERIES:
             return (
-                f"series:cnbc:{symbol}",
+                f"series:v2:cnbc:{symbol}",
                 lambda: _single(self.s.sources.global_daily(symbol), symbol),
             )
         if symbol in FX_SERIES or symbol in INVERSE_FX_SERIES:
-            return "series:fx", lambda: self.s.sources.fx_daily()
+            return "series:v2:fx", lambda: self.s.sources.fx_daily()
         if symbol in DIRECT_FX_SERIES:
             return (
-                f"series:fx:{symbol}",
+                f"series:v2:fx:{symbol}",
                 lambda: _single(self.s.sources.direct_fx_daily(symbol), symbol),
             )
         if any(code == symbol for _column, code, _name in YIELD_TENORS):
-            return "series:yields", lambda: self.s.sources.yields_daily()
+            return "series:v2:yields", lambda: self.s.sources.yields_daily()
         if symbol in COMMODITY_SERIES:
             return (
-                f"series:commodity:{symbol}",
+                f"series:v2:commodity:{symbol}",
                 lambda: _single(self.s.sources.commodity_daily(symbol), symbol),
             )
         raise DataUnavailable(f"没有 {symbol} 的历史序列")

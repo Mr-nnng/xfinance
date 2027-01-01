@@ -4,7 +4,9 @@ from datetime import date, datetime
 
 from sqlalchemy import func, select
 
+from app.domain.models import Bar
 from app.repositories import models
+from app.repositories.bars import BarsRepository
 from app.repositories.db import Base, make_engine, make_session_factory
 from app.services.maintenance import purge_demo_cache
 
@@ -136,3 +138,46 @@ def test_purge_demo_cache_removes_only_demo_rows(tmp_path) -> None:
         assert session.scalar(select(models.BalanceSheetRow.symbol)) == "SH600036"
 
     assert not any(purge_demo_cache(session_factory).values())
+
+
+def test_purge_demo_cache_handles_versioned_series_keys(tmp_path) -> None:
+    db_path = tmp_path / "versioned.db"
+    engine = make_engine(f"sqlite+pysqlite:///{db_path}")
+    Base.metadata.create_all(engine)
+    session_factory = make_session_factory(engine)
+    now = datetime(2025, 1, 2)
+    with session_factory() as session:
+        session.add_all(
+            [
+                _bar("USDJPY", date(2025, 1, 2)),
+                models.SyncStateRow(
+                    key="series:v2:fx", fetched_at=now, note="demo"
+                ),
+            ]
+        )
+        session.commit()
+    removed = purge_demo_cache(session_factory)
+    assert removed["bars"] == 1
+    assert removed["sync_state"] == 1
+
+
+def test_bars_replace_removes_dates_missing_from_new_data(tmp_path) -> None:
+    db_path = tmp_path / "bars.db"
+    engine = make_engine(f"sqlite+pysqlite:///{db_path}")
+    Base.metadata.create_all(engine)
+    session_factory = make_session_factory(engine)
+    with session_factory() as session:
+        repo = BarsRepository(session)
+        repo.upsert(
+            "USDCNY",
+            "1d",
+            "none",
+            [_bar_model(date(2021, 4, 1), 6.57), _bar_model(date(2021, 4, 2), 4.84)],
+        )
+        repo.replace("USDCNY", "1d", "none", [_bar_model(date(2021, 4, 1), 6.57)])
+        dates = [bar.date for bar in repo.fetch("USDCNY", "1d", "none")]
+        assert dates == [date(2021, 4, 1)]
+
+
+def _bar_model(day: date, close: float) -> Bar:
+    return Bar(date=day, open=close, high=close, low=close, close=close)
