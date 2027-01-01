@@ -28,31 +28,43 @@ def latest_available_report(
     return max(available, key=lambda report: (report.report_date, report.available_date))
 
 
-def ttm_net_profit(
+def ttm_amount(
     reports_by_date: Mapping[date, FinancialReport],
     latest: FinancialReport,
+    field: str,
 ) -> float | None:
-    if latest.parent_net_profit_cum is None:
+    current = getattr(latest, field, None)
+    if current is None:
         return None
     if latest.period_type == "FY":
-        return latest.parent_net_profit_cum
+        return current
     prior_year = latest.report_date.year - 1
     prior_fy = reports_by_date.get(date(prior_year, 12, 31))
     prior_same = reports_by_date.get(
         date(prior_year, latest.report_date.month, latest.report_date.day)
     )
-    if (
-        prior_fy is None
-        or prior_same is None
-        or prior_fy.parent_net_profit_cum is None
-        or prior_same.parent_net_profit_cum is None
-    ):
+    if prior_fy is None or prior_same is None:
         return None
-    return (
-        latest.parent_net_profit_cum
-        + prior_fy.parent_net_profit_cum
-        - prior_same.parent_net_profit_cum
-    )
+    prior_fy_value = getattr(prior_fy, field, None)
+    prior_same_value = getattr(prior_same, field, None)
+    if prior_fy_value is None or prior_same_value is None:
+        return None
+    return current + prior_fy_value - prior_same_value
+
+
+def ttm_net_profit(
+    reports_by_date: Mapping[date, FinancialReport],
+    latest: FinancialReport,
+) -> float | None:
+    return ttm_amount(reports_by_date, latest, "parent_net_profit_cum")
+
+
+def ttm_metric(
+    reports_by_date: Mapping[date, FinancialReport],
+    latest: FinancialReport,
+    field: str,
+) -> float | None:
+    return ttm_amount(reports_by_date, latest, field)
 
 
 def average_parent_equity(
@@ -122,6 +134,81 @@ def build_dividend_yield_series(
     return points
 
 
+def build_ps_series(
+    bars: Sequence[Bar],
+    reports: Sequence[FinancialReport],
+) -> list[QuotePoint]:
+    by_date = _reports_by_date(reports)
+    ordered = sorted(reports, key=lambda report: report.available_date)
+    pointer = 0
+    latest: FinancialReport | None = None
+    points: list[QuotePoint] = []
+    for bar in bars:
+        while pointer < len(ordered) and ordered[pointer].available_date <= bar.date:
+            candidate = ordered[pointer]
+            if latest is None or candidate.report_date >= latest.report_date:
+                latest = candidate
+            pointer += 1
+        if latest is None or latest.total_shares is None or bar.close <= 0:
+            continue
+        revenue = ttm_amount(by_date, latest, "total_revenue_cum")
+        if revenue is None or revenue <= 0:
+            continue
+        value = bar.close * latest.total_shares / revenue
+        if math.isfinite(value) and value > 0:
+            points.append(QuotePoint(bar.date, value))
+    return points
+
+
+def build_pb_series(
+    bars: Sequence[Bar],
+    reports: Sequence[FinancialReport],
+) -> list[QuotePoint]:
+    ordered = sorted(reports, key=lambda report: report.available_date)
+    pointer = 0
+    latest: FinancialReport | None = None
+    points: list[QuotePoint] = []
+    for bar in bars:
+        while pointer < len(ordered) and ordered[pointer].available_date <= bar.date:
+            candidate = ordered[pointer]
+            if latest is None or candidate.report_date >= latest.report_date:
+                latest = candidate
+            pointer += 1
+        if latest is None or latest.total_shares is None or bar.close <= 0:
+            continue
+        equity = latest.parent_equity
+        if equity is None and latest.bps is not None and latest.total_shares:
+            equity = latest.bps * latest.total_shares
+        if equity is None or equity <= 0:
+            continue
+        value = bar.close * latest.total_shares / equity
+        if math.isfinite(value) and value > 0:
+            points.append(QuotePoint(bar.date, value))
+    return points
+
+
+def build_market_cap_series(
+    bars: Sequence[Bar],
+    reports: Sequence[FinancialReport],
+) -> list[QuotePoint]:
+    ordered = sorted(reports, key=lambda report: report.available_date)
+    pointer = 0
+    latest: FinancialReport | None = None
+    points: list[QuotePoint] = []
+    for bar in bars:
+        while pointer < len(ordered) and ordered[pointer].available_date <= bar.date:
+            candidate = ordered[pointer]
+            if latest is None or candidate.report_date >= latest.report_date:
+                latest = candidate
+            pointer += 1
+        if latest is None or latest.total_shares is None or bar.close <= 0:
+            continue
+        value = bar.close * latest.total_shares
+        if math.isfinite(value) and value > 0:
+            points.append(QuotePoint(bar.date, value))
+    return points
+
+
 def build_roe_series(
     bars: Sequence[Bar],
     reports: Sequence[FinancialReport],
@@ -160,6 +247,49 @@ def summarize(points: Iterable[QuotePoint]) -> dict[str, float] | None:
         "low": mean - std,
         "high": mean + std,
     }
+
+
+def weekly_points(points: Sequence[QuotePoint]) -> list[QuotePoint]:
+    """Keep the last observation of each ISO week (Friday or last trading day)."""
+    buckets: dict[tuple[int, int], QuotePoint] = {}
+    for point in points:
+        if not math.isfinite(point.value):
+            continue
+        iso = point.date.isocalendar()
+        key = (iso[0], iso[1])
+        current = buckets.get(key)
+        if current is None or point.date >= current.date:
+            buckets[key] = point
+    return [buckets[key] for key in sorted(buckets)]
+
+
+def series_stats(points: Sequence[QuotePoint]) -> dict[str, float | int] | None:
+    values = [point.value for point in points if math.isfinite(point.value)]
+    if not values:
+        return None
+    mean = sum(values) / len(values)
+    variance = sum((value - mean) ** 2 for value in values) / len(values)
+    std = math.sqrt(variance)
+    current = values[-1]
+    percentile = sum(1 for value in values if value <= current) / len(values) * 100.0
+    return {
+        "current": current,
+        "mean": mean,
+        "std": std,
+        "low": mean - std,
+        "high": mean + std,
+        "min": min(values),
+        "max": max(values),
+        "percentile": percentile,
+        "samples": len(values),
+    }
+
+
+def compound_growth(start: float | None, end: float | None, years: float) -> float | None:
+    if start is None or end is None or start <= 0 or end <= 0 or years <= 0:
+        return None
+    value = ((end / start) ** (1.0 / years) - 1.0) * 100.0
+    return value if math.isfinite(value) else None
 
 
 def _reports_by_date(

@@ -32,11 +32,24 @@ class AppCore:
     expression_cache: TTLCache = field(default_factory=lambda: TTLCache(64))
     locks: dict[str, threading.Lock] = field(default_factory=dict)
     locks_guard: threading.Lock = field(default_factory=threading.Lock)
+    sync_inflight: set[str] = field(default_factory=set)
+    sync_inflight_guard: threading.Lock = field(default_factory=threading.Lock)
     started_at: datetime = field(default_factory=datetime.now)
 
     def lock_for(self, key: str) -> threading.Lock:
         with self.locks_guard:
             return self.locks.setdefault(key, threading.Lock())
+
+    def claim_background_sync(self, key: str) -> bool:
+        with self.sync_inflight_guard:
+            if key in self.sync_inflight:
+                return False
+            self.sync_inflight.add(key)
+            return True
+
+    def release_background_sync(self, key: str) -> None:
+        with self.sync_inflight_guard:
+            self.sync_inflight.discard(key)
 
     def session(self) -> Session:
         return self.session_factory()

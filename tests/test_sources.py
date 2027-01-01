@@ -182,6 +182,67 @@ def test_csindex_parses_daily_pe_history() -> None:
     assert [point.value for point in points] == pytest.approx([14.2, 13.8])
 
 
+def test_index_valuation_does_not_fall_back_to_demo_in_auto_mode() -> None:
+    from app.config import Settings
+    from app.infrastructure.external.base import SourceUnavailable
+    from app.infrastructure.sources import ExternalSources
+
+    class BrokenProvider:
+        def daily_pe(self, _code: str):
+            raise RuntimeError("timeout")
+
+    sources = ExternalSources(Settings(data_mode="auto"))
+    sources._live["csindex"] = BrokenProvider()
+    with pytest.raises(SourceUnavailable):
+        sources.index_pe_history("000300")
+
+
+def test_auto_mode_never_falls_back_to_demo_for_any_source() -> None:
+    from app.config import Settings
+    from app.domain.catalog import infer_meta
+    from app.infrastructure.external.base import SourceUnavailable
+    from app.infrastructure.sources import ExternalSources
+
+    class BrokenProvider:
+        def __getattr__(self, _name):
+            def fail(*_args, **_kwargs):
+                raise RuntimeError("upstream down")
+
+            return fail
+
+    sources = ExternalSources(Settings(data_mode="auto"))
+    for name in (
+        "tdx",
+        "eastmoney_fundamentals",
+        "csindex",
+        "frankfurter",
+        "sina",
+        "eastmoney",
+        "treasury",
+    ):
+        sources._live[name] = BrokenProvider()
+    assert sources.demo is None
+    meta = infer_meta("SH600519", "贵州茅台")
+    calls = [
+        lambda: sources.equity_bars("SH600519", "1d", "none"),
+        lambda: sources.equity_snapshots([meta]),
+        lambda: sources.securities(),
+        lambda: sources.financial_reports("SH600519"),
+        lambda: sources.dividends("SH600519"),
+        lambda: sources.balance_sheet("SH600519"),
+        lambda: sources.index_pe_history("000300"),
+        lambda: sources.fx_daily(),
+        lambda: sources.direct_fx_daily("CNYHKD"),
+        lambda: sources.global_daily("SPX"),
+        lambda: sources.commodity_daily("XAUUSD"),
+        lambda: sources.yields_daily(),
+        lambda: sources.series_snapshots(["SPX"]),
+    ]
+    for call in calls:
+        with pytest.raises(SourceUnavailable):
+            call()
+
+
 def test_sina_us_index_daily_parses_jsonp() -> None:
     payload = [
         {
@@ -364,6 +425,22 @@ def test_sina_new_global_hk_and_cnh_snapshots() -> None:
     assert snapshots["DXY"].prev_close == pytest.approx(101.62)
     assert snapshots["HK00883"].last == pytest.approx(23.12)
     assert snapshots["USDCNH"].last == pytest.approx(6.6699)
+
+
+def test_sina_fx_daily_parses_cnyhkd_history() -> None:
+    payload = (
+        "/*<script>location.href='//sina.com';</script>*/\n"
+        'var _fx_scnyhkd=("2024-01-02,1.17000,1.16000,1.18000,1.17500,|'
+        '2024-01-03,1.17500,1.17000,1.18500,1.18000,");'
+    )
+    provider = SinaProvider()
+    provider.client = FakeClient(FakeResponse(text=payload))
+    bars = provider.fx_daily("CNYHKD")
+    assert [bar.date for bar in bars] == [date(2024, 1, 2), date(2024, 1, 3)]
+    assert [bar.close for bar in bars] == pytest.approx([1.175, 1.18])
+    assert bars[0].open == pytest.approx(1.17)
+    assert bars[0].high == pytest.approx(1.18)
+    assert bars[0].low == pytest.approx(1.16)
 
 
 def test_sina_copper_and_usdchf_snapshots() -> None:

@@ -6,14 +6,14 @@ const props = defineProps({
 
 function cellStyle(row, column) {
   if (row === column) {
-    return { background: 'rgba(255,255,255,0.035)', color: 'var(--faint)' }
+    return { background: 'var(--soft-bg)', color: 'var(--faint)' }
   }
   const value = roundValue(props.matrix[row]?.[column])
   const alpha = Math.min(0.65, 0.04 + Math.abs(value) * 0.5)
   const color = value >= 0 ? `rgba(242, 85, 90, ${alpha})` : `rgba(25, 185, 122, ${alpha})`
   return {
     background: color,
-    color: Math.abs(value) > 0.55 ? '#f7f9fb' : 'var(--muted)',
+    color: Math.abs(value) > 0.55 ? 'var(--text)' : 'var(--muted)',
   }
 }
 

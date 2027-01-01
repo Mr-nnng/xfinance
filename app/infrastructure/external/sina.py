@@ -18,6 +18,10 @@ _US_INDEX_URL = (
     "https://stock.finance.sina.com.cn/usstock/api/jsonp.php/"
     "var%20_x/US_MinKService.getDailyK?symbol={symbol}"
 )
+_FOREX_DAY_URL = (
+    "https://vip.stock.finance.sina.com.cn/forex/api/jsonp.php/"
+    "var%20_{code}=/NewForexService.getDayKLine"
+)
 _HEADERS = {
     "Referer": "https://finance.sina.com.cn/",
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) xfinance/0.1",
@@ -41,6 +45,10 @@ _FX_CODES = {
     "USDCHF": ("fx_susdchf", False),
     "EURUSD": ("fx_seurusd", False),
     "GBPUSD": ("fx_sgbpusd", False),
+    "CNYHKD": ("fx_scnyhkd", False),
+}
+_SINA_FX_HISTORY = {
+    "CNYHKD": "fx_scnyhkd",
 }
 _GLOBAL_CODES = {
     "DJI": "gb_$dji",
@@ -96,6 +104,51 @@ class SinaProvider(LiveProvider):
             )
         if not bars:
             raise ProviderError(f"新浪未返回 {symbol} 日线")
+        return bars
+
+    def fx_daily(self, symbol: str) -> list[Bar]:
+        code = _SINA_FX_HISTORY.get(symbol)
+        if code is None:
+            raise ProviderError(f"新浪不提供 {symbol} 汇率历史")
+        try:
+            response = self.client.get(
+                _FOREX_DAY_URL.format(code=code),
+                params={"symbol": code},
+            )
+            response.raise_for_status()
+            text = response.text.strip()
+            match = _JSONP_RE.match(text)
+            body = json.loads(match.group(1) if match else text)
+        except Exception as error:  # pragma: no cover - network dependent
+            logger.warning("Sina FX history request failed for {}: {}", symbol, error)
+            raise ProviderError(f"新浪汇率历史源不可用: {error}") from error
+        bars: list[Bar] = []
+        for chunk in str(body).split("|"):
+            parts = chunk.strip().split(",")
+            if len(parts) < 5:
+                continue
+            try:
+                day = date.fromisoformat(parts[0])
+                open_ = float(parts[1])
+                low = float(parts[2])
+                high = float(parts[3])
+                close = float(parts[4])
+            except (TypeError, ValueError):
+                continue
+            if close <= 0:
+                continue
+            bars.append(
+                Bar(
+                    date=day,
+                    open=open_,
+                    high=max(high, open_, close),
+                    low=min(low, open_, close),
+                    close=close,
+                )
+            )
+        bars.sort(key=lambda bar: bar.date)
+        if not bars:
+            raise ProviderError(f"新浪未返回 {symbol} 汇率历史")
         return bars
 
     def snapshots(self, symbols: list[str]) -> dict[str, Snapshot]:

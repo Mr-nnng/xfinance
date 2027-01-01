@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 from ...domain.catalog import (
     COMMODITY_SERIES,
+    DIRECT_FX_SERIES,
     FEATURED,
     FX_SERIES,
     INDEX_SERIES,
@@ -26,6 +27,8 @@ from ...domain.catalog import (
 )
 from ...domain.fundamentals import period_type
 from ...domain.models import (
+    BalanceCategory,
+    BalanceSheet,
     Bar,
     DividendRecord,
     FinancialReport,
@@ -85,6 +88,7 @@ _BASE: dict[str, float] = {
     "HSI": 23093.37,
     "USDCNH": 6.6699,
     "USDHKD": 7.80,
+    "CNYHKD": 1.1765,
     "USDCHF": 0.87,
     "EURUSD": 1.1194,
     "GBPUSD": 1.3370,
@@ -204,22 +208,39 @@ class DemoProvider:
     def financial_reports(self, symbol: str) -> list[FinancialReport]:
         symbol = normalize_symbol(symbol)
         seed = _seed(symbol)
+        base_price = _BASE.get(symbol)
+        if base_price is None:
+            base_price = 8.0 + (_seed(symbol) % 5000) / 100.0
         shares = 800_000_000.0 + (seed % 900) * 1_000_000.0
-        book_per_share = 8.0 + (seed % 400) / 100.0
-        quarter_profit = 200_000_000.0 + (seed % 500) * 1_000_000.0
+        book_per_share = base_price * (0.12 + (seed % 20) / 200.0)
+        base_quarter_profit = shares * base_price / 80.0 * (0.85 + (seed % 30) / 100.0)
+        growth_rate = 0.04 + (seed % 12) / 100.0
+        net_margin = 0.26 + (seed % 22) / 100.0
+        gross_margin = min(0.88, net_margin + 0.28 + (seed % 12) / 100.0)
         reports: list[FinancialReport] = []
         for year in range(2016, self.as_of.year + 1):
-            cumulative = 0.0
+            cumulative_profit = 0.0
+            cumulative_revenue = 0.0
+            cumulative_gross = 0.0
+            cumulative_deducted = 0.0
+            cumulative_cashflow = 0.0
             for month, day in ((3, 31), (6, 30), (9, 30), (12, 31)):
                 report_date = date(year, month, day)
                 if report_date > self.as_of:
                     continue
                 quarter_factor = 1.0 + 0.05 * ((month // 3 + seed + year) % 3)
-                cumulative += quarter_profit * quarter_factor
+                annual_growth = (1.0 + growth_rate) ** (year - 2016)
+                profit = base_quarter_profit * annual_growth * quarter_factor
+                revenue = profit / net_margin
+                cumulative_profit += profit
+                cumulative_revenue += revenue
+                cumulative_gross += revenue * gross_margin
+                cumulative_deducted += profit * 0.95
+                cumulative_cashflow += profit * (0.85 + (seed % 30) / 100.0)
                 notice_offset = 30 if month != 12 else 110
                 notice_date = report_date + timedelta(days=notice_offset)
-                equity = shares * (
-                    book_per_share + 0.6 * (year - 2016) + 0.05 * (month // 3)
+                equity = shares * book_per_share * (1.0 + growth_rate * 0.7) ** (
+                    year - 2016
                 )
                 reports.append(
                     FinancialReport(
@@ -228,15 +249,64 @@ class DemoProvider:
                         period_type=period_type(report_date),
                         notice_date=notice_date,
                         currency="CNY",
-                        parent_net_profit_cum=round(cumulative, 2),
+                        total_revenue_cum=round(cumulative_revenue, 2),
+                        gross_profit_cum=round(cumulative_gross, 2),
+                        parent_net_profit_cum=round(cumulative_profit, 2),
+                        deducted_net_profit_cum=round(cumulative_deducted, 2),
+                        operating_cashflow_cum=round(cumulative_cashflow, 2),
                         parent_equity=round(equity, 2),
                         total_shares=shares,
                         bps=round(equity / shares, 4),
-                        roe_reported=round(cumulative / equity * 100.0, 3),
+                        roe_reported=round(cumulative_profit / equity * 100.0, 3),
                         source=self.source,
                     )
                 )
         return reports
+
+    def balance_sheet(self, symbol: str) -> BalanceSheet:
+        symbol = normalize_symbol(symbol)
+        reports = self.financial_reports(symbol)
+        latest = reports[-1]
+        equity = latest.parent_equity or 1_000_000_000.0
+        total_assets = equity * 1.55
+        total_liabilities = total_assets - equity
+        asset_shares = (
+            ("现金及拆放", 0.28),
+            ("存货", 0.16),
+            ("应收款项", 0.09),
+            ("投资类", 0.08),
+            ("固定资产", 0.18),
+            ("无形资产", 0.08),
+            ("递延所得税资产", 0.02),
+            ("其他流动资产", 0.06),
+            ("其他非流动资产", 0.05),
+        )
+        liability_shares = (
+            ("应付款项", 0.34),
+            ("薪酬税费", 0.11),
+            ("合同负债", 0.16),
+            ("借款及债券", 0.2),
+            ("其他流动负债", 0.11),
+            ("其他非流动负债", 0.08),
+        )
+        return BalanceSheet(
+            symbol=symbol,
+            report_date=latest.report_date,
+            notice_date=latest.notice_date,
+            total_assets=round(total_assets, 2),
+            total_liabilities=round(total_liabilities, 2),
+            assets=tuple(
+                BalanceCategory(label, round(total_assets * share, 2))
+                for label, share in asset_shares
+            ),
+            liabilities=tuple(
+                BalanceCategory(label, round(total_liabilities * share, 2))
+                for label, share in liability_shares
+            ),
+            cash=round(total_assets * 0.28, 2),
+            short_debt=round(total_liabilities * 0.2, 2),
+            source=self.source,
+        )
 
     def dividends(self, symbol: str) -> list[DividendRecord]:
         symbol = normalize_symbol(symbol)
@@ -260,15 +330,37 @@ class DemoProvider:
             )
         return records
 
-    def benchmark_pe(self) -> list[QuotePoint]:
-        days = _weekdays(_START, self.as_of)
+    def index_pe_history(self, index_code: str = "000300") -> list[QuotePoint]:
+        days = _weekdays(date(2014, 1, 2), self.as_of)
+        base_levels = {
+            "000300": 13.0,
+            "000016": 11.0,
+            "000905": 22.0,
+            "000852": 27.0,
+            "000906": 14.0,
+            "000510": 14.5,
+            "000688": 42.0,
+        }
+        base = base_levels.get(index_code, 15.0)
+        phase = (_seed(index_code) % 100) / 10.0
         return [
             QuotePoint(
                 day,
-                round(13.0 + 1.8 * math.sin(index / 130.0) + 0.5 * math.sin(index / 31.0), 2),
+                round(
+                    base
+                    * (
+                        0.86
+                        + 0.22 * math.sin(index / 180.0 + phase)
+                        + 0.1 * math.sin(index / 43.0 + phase * 2.0)
+                    ),
+                    2,
+                ),
             )
             for index, day in enumerate(days)
         ]
+
+    def benchmark_pe(self) -> list[QuotePoint]:
+        return self.index_pe_history("000300")
 
     def search(self, query: str, limit: int = 20) -> list[SeriesMeta]:
         text = query.strip().lower()
@@ -280,6 +372,8 @@ class DemoProvider:
         for symbol, (name, _kind) in FEATURED.items():
             candidates.append(infer_meta(symbol, name))
         for symbol, (name, _currency) in FX_SERIES.items():
+            candidates.append(infer_meta(symbol, name))
+        for symbol, (name, _currency) in DIRECT_FX_SERIES.items():
             candidates.append(infer_meta(symbol, name))
         for symbol, (name, _unit, _currency) in COMMODITY_SERIES.items():
             candidates.append(infer_meta(symbol, name))

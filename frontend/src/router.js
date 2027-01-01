@@ -1,22 +1,31 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import OverviewView from './views/OverviewView.vue'
+import ValuationView from './views/ValuationView.vue'
+import InstrumentView from './views/InstrumentView.vue'
+import CustomIndexView from './views/CustomIndexView.vue'
+import ToolsView from './views/ToolsView.vue'
 
 const routes = [
   { path: '/', name: 'overview', component: OverviewView },
   {
+    path: '/valuation',
+    name: 'valuation',
+    component: ValuationView,
+  },
+  {
     path: '/s/:symbol',
     name: 'instrument',
-    component: () => import('./views/InstrumentView.vue'),
+    component: InstrumentView,
   },
   {
     path: '/i/:id',
     name: 'custom-index',
-    component: () => import('./views/CustomIndexView.vue'),
+    component: CustomIndexView,
   },
   {
     path: '/tools',
     name: 'tools',
-    component: () => import('./views/ToolsView.vue'),
+    component: ToolsView,
   },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]

@@ -45,6 +45,32 @@ def test_overview_shape(client: TestClient) -> None:
     assert set(data["indices"][0]["snapshot"]) == {"last", "change", "change_pct"}
 
 
+def test_overview_fx_uses_direct_cnyhkd(client: TestClient) -> None:
+    data = client.get("/api/overview").json()["data"]
+    symbols = [card["meta"]["symbol"] for card in data["fx"]]
+    assert "CNYHKD" in symbols
+    assert "USDCNH" not in symbols
+    card = next(item for item in data["fx"] if item["meta"]["symbol"] == "CNYHKD")
+    assert card["meta"]["name"] == "人民币/港币"
+    assert card["snapshot"]["last"] > 0
+    assert card["spark"]
+
+
+def test_cnyhkd_direct_instrument_chart_and_search(client: TestClient) -> None:
+    meta = client.get("/api/instruments/CNYHKD").json()["data"]
+    assert meta["name"] == "人民币/港币"
+    assert meta["kind"] == "fx"
+    assert meta["currency"] == "HKD"
+    assert meta["chart"] == "line"
+    chart = client.get("/api/instruments/CNYHKD/chart", params={"range": "1y"})
+    assert chart.status_code == 200
+    bars = chart.json()["data"]["bars"]
+    assert bars
+    assert bars[-1]["close"] > 0
+    search = client.get("/api/search", params={"q": "人民币/港币"}).json()["data"]
+    assert any(item["symbol"] == "CNYHKD" for item in search)
+
+
 def test_search_by_name_and_code(client: TestClient) -> None:
     by_name = client.get("/api/search", params={"q": "茅台"}).json()["data"]
     by_code = client.get("/api/search", params={"q": "600519"}).json()["data"]
@@ -149,6 +175,69 @@ def test_company_ratios_support_long_ranges(client: TestClient) -> None:
             ).status_code
             == 400
         )
+
+
+def test_market_valuations_shape(client: TestClient) -> None:
+    response = client.get("/api/valuations")
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["meta"]["window_years"] == 8
+    assert data["meta"]["frequency"] == "weekly"
+    names = {item["name"] for item in data["indices"]}
+    assert {"沪深300", "上证50", "中证500", "中证1000"} <= names
+    for item in data["indices"]:
+        stats = item["stats"]
+        assert stats["low"] < stats["mean"] < stats["high"]
+        assert 0 <= stats["percentile"] <= 100
+        assert stats["samples"] > 100
+        assert len(item["points"]) == stats["samples"]
+
+
+def test_company_fundamentals_shape(client: TestClient) -> None:
+    response = client.get("/api/instruments/SH600519/fundamentals")
+    assert response.status_code == 200
+    data = response.json()["data"]
+    summary = data["summary"]
+    assert summary["market_cap"] > 0
+    assert summary["revenue_ttm"] > 0
+    assert summary["net_profit_ttm"] > 0
+    assert 0 < summary["net_margin"] < 100
+    assert 0 < summary["gross_margin"] < 100
+    assert summary["gross_margin"] >= summary["net_margin"]
+    assert summary["pe_ttm"] > 1
+    assert 0 <= summary["pe_percentile"] <= 100
+    growth = data["growth"]
+    assert [item["key"] for item in growth["items"]] == [
+        "revenue",
+        "profit",
+        "equity",
+        "market_cap",
+    ]
+    revenue = data["revenue_trend"]
+    assert len(revenue["bars"]) >= 20
+    assert len(revenue["market_cap"]) > 100
+    profit = data["profit_trend"]
+    assert len(profit["bars"]) == len(revenue["bars"])
+    assert len(profit["net_margin"]) == len(revenue["bars"])
+    assert len(profit["gross_margin"]) == len(revenue["bars"])
+    assert len(data["dividends"]) == 8
+    balance = data["balance"]
+    assets_total = sum(item["value"] for item in balance["assets"])
+    liabilities_total = sum(item["value"] for item in balance["liabilities"])
+    assert assets_total == pytest.approx(balance["total_assets"], rel=0.01)
+    assert liabilities_total == pytest.approx(
+        balance["total_liabilities"], rel=0.01
+    )
+    valuation = data["valuation"]
+    assert set(valuation) == {"pe", "ps", "pb", "dividend_yield"}
+    for metric in valuation.values():
+        assert metric["stats"]["low"] < metric["stats"]["mean"] < metric["stats"]["high"]
+        assert len(metric["points"]) > 100
+
+
+def test_fundamentals_rejects_non_stock(client: TestClient) -> None:
+    response = client.get("/api/instruments/SH000300/fundamentals")
+    assert response.status_code == 400
 
 
 def test_company_ratios_reject_non_stock(client: TestClient) -> None:

@@ -6,12 +6,18 @@ import pytest
 
 from app.domain.fundamentals import (
     build_dividend_yield_series,
+    build_pb_series,
     build_pe_series,
+    build_ps_series,
     build_roe_series,
+    compound_growth,
+    series_stats,
     summarize,
+    ttm_amount,
     ttm_net_profit,
+    weekly_points,
 )
-from app.domain.models import Bar, DividendRecord, FinancialReport
+from app.domain.models import Bar, DividendRecord, FinancialReport, QuotePoint
 
 
 def _report(
@@ -108,3 +114,89 @@ def test_summarize_computes_mean_and_one_std_band() -> None:
     assert stats["mean"] == pytest.approx(2.0)
     assert stats["low"] == pytest.approx(2.0 - (2.0 / 3.0) ** 0.5)
     assert stats["high"] == pytest.approx(2.0 + (2.0 / 3.0) ** 0.5)
+
+
+def test_ttm_amount_rolls_revenue() -> None:
+    reports = [
+        FinancialReport(
+            symbol="SH600519",
+            report_date=date(2023, 3, 31),
+            period_type="Q1",
+            total_revenue_cum=10.0,
+        ),
+        FinancialReport(
+            symbol="SH600519",
+            report_date=date(2023, 12, 31),
+            period_type="FY",
+            total_revenue_cum=80.0,
+        ),
+        FinancialReport(
+            symbol="SH600519",
+            report_date=date(2024, 3, 31),
+            period_type="Q1",
+            total_revenue_cum=20.0,
+        ),
+        FinancialReport(
+            symbol="SH600519",
+            report_date=date(2024, 12, 31),
+            period_type="FY",
+            total_revenue_cum=100.0,
+        ),
+        FinancialReport(
+            symbol="SH600519",
+            report_date=date(2025, 3, 31),
+            period_type="Q1",
+            total_revenue_cum=30.0,
+        ),
+    ]
+    by_date = {report.report_date: report for report in reports}
+    assert ttm_amount(by_date, reports[1], "total_revenue_cum") == pytest.approx(80.0)
+    assert ttm_amount(by_date, reports[2], "total_revenue_cum") == pytest.approx(90.0)
+    assert ttm_amount(by_date, reports[-1], "total_revenue_cum") == pytest.approx(110.0)
+
+
+def test_ps_and_pb_series_use_ttm_revenue_and_equity() -> None:
+    reports = [
+        FinancialReport(
+            symbol="SH600519",
+            report_date=date(2024, 12, 31),
+            period_type="FY",
+            total_revenue_cum=100.0,
+            parent_equity=50.0,
+            total_shares=10.0,
+            notice_date=date(2024, 12, 31),
+        )
+    ]
+    bars = [_bar(date(2025, 1, 2), 22.0), _bar(date(2025, 4, 1), 44.0)]
+    ps = build_ps_series(bars, reports)
+    assert [point.value for point in ps] == pytest.approx([2.2, 4.4])
+    pb = build_pb_series(bars, reports)
+    assert [point.value for point in pb] == pytest.approx([4.4, 8.8])
+
+
+def test_weekly_points_keeps_last_day_per_week() -> None:
+    points = [
+        QuotePoint(date(2025, 1, 6), 1.0),
+        QuotePoint(date(2025, 1, 10), 2.0),
+        QuotePoint(date(2025, 1, 13), 3.0),
+    ]
+    weekly = weekly_points(points)
+    assert [point.date for point in weekly] == [date(2025, 1, 10), date(2025, 1, 13)]
+    assert [point.value for point in weekly] == [2.0, 3.0]
+
+
+def test_series_stats_reports_percentile_and_band() -> None:
+    points = [QuotePoint(date(2025, 1, day), float(day)) for day in range(1, 6)]
+    stats = series_stats(points)
+    assert stats["samples"] == 5
+    assert stats["current"] == 5.0
+    assert stats["percentile"] == pytest.approx(100.0)
+    assert stats["min"] == 1.0 and stats["max"] == 5.0
+    assert stats["low"] < stats["mean"] < stats["high"]
+
+
+def test_compound_growth_handles_missing_and_negative_inputs() -> None:
+    assert compound_growth(100.0, 161.051, 5) == pytest.approx(10.0, abs=1e-6)
+    assert compound_growth(None, 100.0, 5) is None
+    assert compound_growth(0.0, 100.0, 5) is None
+    assert compound_growth(-10.0, 100.0, 5) is None

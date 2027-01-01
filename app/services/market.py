@@ -11,6 +11,7 @@ from loguru import logger
 from ..domain.catalog import (
     CNH_SERIES,
     COMMODITY_SERIES,
+    DIRECT_FX_SERIES,
     FEATURED,
     FX_SERIES,
     GLOBAL_INDEX_SERIES,
@@ -69,10 +70,6 @@ class MarketService:
             if meta.symbol not in seen:
                 seen.add(meta.symbol)
                 results.append(meta)
-        for meta in self.s.sources.demo.search(text, limit=limit):
-            if meta.symbol not in seen:
-                seen.add(meta.symbol)
-                results.append(meta)
         results.sort(key=lambda meta: _rank(meta, text))
         return results[:limit]
 
@@ -106,6 +103,7 @@ class MarketService:
             HK_SERIES,
             CNH_SERIES,
             INVERSE_FX_SERIES,
+            DIRECT_FX_SERIES,
         ):
             for symbol in series:
                 meta = series_meta(symbol)
@@ -155,7 +153,12 @@ class MarketService:
             raise NotFound(f"{symbol} 暂无快照")
         return snapshot, source
 
-    def snapshots(self, raw_symbols: list[str]) -> tuple[dict[str, Snapshot], str]:
+    def snapshots(
+        self,
+        raw_symbols: list[str],
+        *,
+        fetch_missing_bars: bool = True,
+    ) -> tuple[dict[str, Snapshot], str]:
         metas = [self.meta(symbol) for symbol in raw_symbols]
         unique = {meta.symbol: meta for meta in metas}
         cached: dict[str, Snapshot] = {}
@@ -203,15 +206,19 @@ class MarketService:
         for meta in unique.values():
             if meta.symbol in cached:
                 continue
-            fallback = self._snapshot_from_bars(meta)
+            fallback = self._snapshot_from_bars(
+                meta, fetch=fetch_missing_bars
+            )
             if fallback is not None:
                 cached[meta.symbol] = fallback
                 sources.add("cache")
         return cached, "+".join(sorted(sources)) if sources else "cache"
 
-    def _snapshot_from_bars(self, meta: SeriesMeta) -> Snapshot | None:
+    def _snapshot_from_bars(
+        self, meta: SeriesMeta, *, fetch: bool = True
+    ) -> Snapshot | None:
         bars = self.s.bars.tail(meta.symbol, "1d", "none", 2)
-        if not bars:
+        if not bars and fetch:
             try:
                 if meta.kind in _PRICE_KINDS and meta.market in _A_SHARE_MARKETS:
                     bars, _source = self.s.sync.ensure_equity(meta.symbol, "1d", "none")

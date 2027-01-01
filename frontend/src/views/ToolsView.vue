@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { get, post } from '../api'
+import { chartColors } from '../composables/useTheme'
 import { fmtPct, fmtPrice, tone } from '../utils'
 import LineChart from '../components/LineChart.vue'
 import CorrelationHeatmap from '../components/CorrelationHeatmap.vue'
@@ -126,16 +127,17 @@ async function runCompound() {
 
 const dcaSeries = computed(() => {
   if (!dcaResult.value) return []
+  const colors = chartColors()
   return [
     {
       name: '累计投入',
-      color: '#7f8ea3',
+      color: colors.faint,
       dashed: true,
       data: dcaResult.value.points.map((point) => ({ time: point.time, value: point.invested })),
     },
     {
       name: '持仓市值',
-      color: '#f0b35b',
+      color: colors.accent,
       area: true,
       data: dcaResult.value.points.map((point) => ({ time: point.time, value: point.value })),
     },
@@ -144,11 +146,12 @@ const dcaSeries = computed(() => {
 
 const compoundSeries = computed(() => {
   if (!compResult.value) return []
+  const colors = chartColors()
   const startYear = new Date().getFullYear()
   return [
     {
       name: '累计投入',
-      color: '#7f8ea3',
+      color: colors.faint,
       dashed: true,
       data: compResult.value.points.map((point) => ({
         time: `${startYear + point.year}-12-31`,
@@ -157,7 +160,7 @@ const compoundSeries = computed(() => {
     },
     {
       name: '账户价值',
-      color: '#f0b35b',
+      color: colors.accent,
       area: true,
       data: compResult.value.points.map((point) => ({
         time: `${startYear + point.year}-12-31`,

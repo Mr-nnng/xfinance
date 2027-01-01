@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 
-from sqlalchemy import Date, DateTime, Float, Integer, String, UniqueConstraint
+from sqlalchemy import Date, DateTime, Float, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -79,11 +79,31 @@ class FinancialReportRow(Base):
     period_type: Mapped[str] = mapped_column(String(4), nullable=False)
     notice_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CNY")
+    total_revenue_cum: Mapped[float | None] = mapped_column(Float, nullable=True)
+    gross_profit_cum: Mapped[float | None] = mapped_column(Float, nullable=True)
     parent_net_profit_cum: Mapped[float | None] = mapped_column(Float, nullable=True)
+    deducted_net_profit_cum: Mapped[float | None] = mapped_column(Float, nullable=True)
+    operating_cashflow_cum: Mapped[float | None] = mapped_column(Float, nullable=True)
     parent_equity: Mapped[float | None] = mapped_column(Float, nullable=True)
     total_shares: Mapped[float | None] = mapped_column(Float, nullable=True)
     bps: Mapped[float | None] = mapped_column(Float, nullable=True)
     roe_reported: Mapped[float | None] = mapped_column(Float, nullable=True)
+    source: Mapped[str] = mapped_column(String(24), nullable=False, default="eastmoney")
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class BalanceSheetRow(Base):
+    __tablename__ = "balance_sheets"
+
+    symbol: Mapped[str] = mapped_column(String(24), primary_key=True)
+    report_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    notice_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    total_assets: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    total_liabilities: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    assets_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    liabilities_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    cash: Mapped[float | None] = mapped_column(Float, nullable=True)
+    short_debt: Mapped[float | None] = mapped_column(Float, nullable=True)
     source: Mapped[str] = mapped_column(String(24), nullable=False, default="eastmoney")
     fetched_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 

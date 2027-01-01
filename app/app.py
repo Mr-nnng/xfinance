@@ -19,6 +19,7 @@ from .infrastructure.sources import ExternalSources
 from .repositories.db import make_engine, make_session_factory
 from .repositories.migrate import upgrade_database
 from .services.context import AppCore
+from .services.maintenance import purge_demo_cache
 
 FALLBACK_HTML = """<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>xfinance</title>
@@ -37,12 +38,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings.ensure_dirs()
     upgrade_database(settings.resolved_database_url)
     engine = make_engine(settings.resolved_database_url)
+    session_factory = make_session_factory(engine)
     core = AppCore(
         settings=settings,
         engine=engine,
-        session_factory=make_session_factory(engine),
+        session_factory=session_factory,
         sources=ExternalSources(settings),
     )
+    if settings.data_mode != "demo":
+        removed = purge_demo_cache(session_factory)
+        if any(removed.values()):
+            logger.info("purged demo cache rows: {}", removed)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):

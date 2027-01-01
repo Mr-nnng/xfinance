@@ -60,7 +60,7 @@ class Snapshot:
     ts: datetime
     bids: tuple[Level, ...] = ()
     asks: tuple[Level, ...] = ()
-    source: str = "demo"
+    source: str = "cache"
 
     @property
     def change(self) -> float:
@@ -108,7 +108,11 @@ class FinancialReport:
     period_type: PeriodType
     notice_date: date | None = None
     currency: str = "CNY"
+    total_revenue_cum: float | None = None
+    gross_profit_cum: float | None = None
     parent_net_profit_cum: float | None = None
+    deducted_net_profit_cum: float | None = None
+    operating_cashflow_cum: float | None = None
     parent_equity: float | None = None
     total_shares: float | None = None
     bps: float | None = None
@@ -118,6 +122,26 @@ class FinancialReport:
     @property
     def available_date(self) -> date:
         return self.notice_date or self.report_date
+
+
+@dataclass(frozen=True, slots=True)
+class BalanceCategory:
+    label: str
+    value: float
+
+
+@dataclass(frozen=True, slots=True)
+class BalanceSheet:
+    symbol: str
+    report_date: date
+    notice_date: date | None
+    total_assets: float
+    total_liabilities: float
+    assets: tuple[BalanceCategory, ...]
+    liabilities: tuple[BalanceCategory, ...]
+    cash: float | None = None
+    short_debt: float | None = None
+    source: str = "eastmoney"
 
 
 @dataclass(frozen=True, slots=True)

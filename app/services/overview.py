@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
+import threading
 from datetime import UTC, datetime
 
 from loguru import logger
@@ -43,7 +43,8 @@ class OverviewService:
         all_metas = index_metas + watch_metas + fx_metas + commodity_metas
         try:
             snapshots, snapshot_source = self.s.market.snapshots(
-                [meta.symbol for meta in all_metas]
+                [meta.symbol for meta in all_metas],
+                fetch_missing_bars=False,
             )
         except Exception as error:
             logger.warning("overview snapshots failed: {}", error)
@@ -136,7 +137,11 @@ class OverviewService:
             try:
                 cards.append(
                     self.s.expressions.card(
-                        record.id, range_key="1y", window=60, memo=memo
+                        record.id,
+                        range_key="1y",
+                        window=60,
+                        memo=memo,
+                        fetch=False,
                     )
                 )
             except Exception as error:
@@ -155,13 +160,10 @@ class OverviewService:
     def _presync(
         self, equity_metas: list[SeriesMeta], series_metas: list[SeriesMeta]
     ) -> None:
-        jobs: list[tuple[str, str]] = []
+        jobs: list[tuple[str, str, str]] = []
         seen: set[str] = set()
         for meta in equity_metas + series_metas:
             symbol = meta.symbol
-            if symbol in seen:
-                continue
-            seen.add(symbol)
             a_share = meta.market in {"SH", "SZ", "BJ"}
             kind = "equity" if a_share and meta.kind != "yield" else "series"
             try:
@@ -176,28 +178,43 @@ class OverviewService:
                     if kind == "equity"
                     else self.s.sync.is_fresh_series(symbol)
                 )
-                if not fresh:
-                    jobs.append((kind, symbol))
+                if fresh:
+                    continue
+                key = self.s.sync.sync_key(kind, symbol)
             except Exception:
-                jobs.append((kind, symbol))
+                key = f"{kind}:{symbol}"
+            if key in seen:
+                continue
+            seen.add(key)
+            jobs.append((kind, symbol, key))
         if not jobs:
             return
+        if self.s.settings.data_mode == "demo":
+            for kind, symbol, _key in jobs:
+                self._run_job(kind, symbol)
+            return
+        for kind, symbol, key in jobs:
+            if not self.s.app.claim_background_sync(key):
+                continue
+            threading.Thread(
+                target=self._run_job,
+                args=(kind, symbol, key),
+                daemon=True,
+            ).start()
 
-        def run(job: tuple[str, str]) -> None:
-            kind, symbol = job
-            services = Services(self.s.app, self.s.app.session())
-            try:
-                if kind == "equity":
-                    services.sync.ensure_equity(symbol, "1d", "none")
-                else:
-                    services.sync.ensure_series(symbol)
-            except Exception as error:
-                logger.warning("overview presync failed for {}: {}", symbol, error)
-            finally:
-                services.close()
-
-        with ThreadPoolExecutor(max_workers=min(6, len(jobs))) as executor:
-            list(executor.map(run, jobs))
+    def _run_job(self, kind: str, symbol: str, key: str | None = None) -> None:
+        services = Services(self.s.app, self.s.app.session())
+        try:
+            if kind == "equity":
+                services.sync.ensure_equity(symbol, "1d", "none")
+            else:
+                services.sync.ensure_series(symbol)
+        except Exception as error:
+            logger.warning("overview presync failed for {}: {}", symbol, error)
+        finally:
+            services.close()
+            if key is not None:
+                self.s.app.release_background_sync(key)
 
 
 def _meta_dict(meta: SeriesMeta) -> dict:

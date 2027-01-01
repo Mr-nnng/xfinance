@@ -9,6 +9,9 @@ import {
   createChart,
 } from 'lightweight-charts'
 import { fmtCompact, fmtPct, fmtPrice, formatChartDate, formatChartTick, tone } from '../utils'
+import { chartColors, useTheme } from '../composables/useTheme'
+
+const { theme } = useTheme()
 
 const props = defineProps({
   bars: { type: Array, default: () => [] },
@@ -98,7 +101,10 @@ const precision = computed(() => {
   return { precision: 7, minMove: 0.0000001 }
 })
 
-const maColors = ['#f0b35b', '#6aa9ff', '#c084fc', '#34d399']
+const maColors = computed(() => {
+  const colors = chartColors()
+  return [colors.accent, colors.blue, colors.violet, colors.down]
+})
 
 function timeKey(time) {
   if (!time) return null
@@ -132,37 +138,38 @@ function addLine(paneIndex, options, values) {
 function build() {
   destroy()
   if (!container.value || !props.bars.length) return
+  const colors = chartColors()
   chart = createChart(container.value, {
     autoSize: true,
     layout: {
       background: { type: 'solid', color: 'transparent' },
-      textColor: '#8b9bb0',
+      textColor: colors.text,
       fontFamily: "'JetBrains Mono', 'SFMono-Regular', ui-monospace, monospace",
       fontSize: 11,
       attributionLogo: false,
       panes: {
         enableResize: false,
-        separatorColor: '#1b2735',
-        separatorHoverColor: 'rgba(240, 179, 91, 0.2)',
+        separatorColor: colors.separator,
+        separatorHoverColor: colors.accentSoft,
       },
     },
     grid: {
-      vertLines: { color: 'rgba(255, 255, 255, 0.028)' },
-      horzLines: { color: 'rgba(255, 255, 255, 0.05)' },
+      vertLines: { color: colors.gridVert },
+      horzLines: { color: colors.gridHorz },
     },
     crosshair: {
       mode: CrosshairMode.Normal,
       vertLine: {
-        color: 'rgba(240, 179, 91, 0.4)',
+        color: colors.crosshair,
         width: 1,
         style: LineStyle.Dashed,
-        labelBackgroundColor: '#1d2836',
+        labelBackgroundColor: colors.labelBg,
       },
       horzLine: {
-        color: 'rgba(240, 179, 91, 0.28)',
+        color: colors.crosshairSoft,
         width: 1,
         style: LineStyle.Dashed,
-        labelBackgroundColor: '#1d2836',
+        labelBackgroundColor: colors.labelBg,
       },
     },
     rightPriceScale: {
@@ -200,12 +207,12 @@ function build() {
       LineSeries,
       {
         ...common,
-        color: '#f0b35b',
+        color: colors.accent,
         lineWidth: 2,
         crosshairMarkerVisible: true,
         crosshairMarkerRadius: 3,
-        crosshairMarkerBorderColor: '#0d131a',
-        crosshairMarkerBackgroundColor: '#f0b35b',
+        crosshairMarkerBorderColor: colors.markerBorder,
+        crosshairMarkerBackgroundColor: colors.accent,
       },
       0,
     )
@@ -215,10 +222,10 @@ function build() {
       CandlestickSeries,
       {
         ...common,
-        upColor: '#f2555a',
-        downColor: '#19b97a',
-        wickUpColor: 'rgba(242, 85, 90, 0.72)',
-        wickDownColor: 'rgba(25, 185, 122, 0.72)',
+        upColor: colors.up,
+        downColor: colors.down,
+        wickUpColor: colors.upSoft,
+        wickDownColor: colors.downSoft,
         borderVisible: false,
       },
       0,
@@ -239,7 +246,7 @@ function build() {
       0,
       {
         ...common,
-        color: maColors[index % maColors.length],
+        color: maColors.value[index % maColors.value.length],
         lineWidth: 1,
         lastValueVisible: false,
         priceLineVisible: false,
@@ -250,9 +257,9 @@ function build() {
 
   if (props.indicators?.boll) {
     const boll = props.indicators.boll
-    addLine(0, { ...common, color: 'rgba(147, 161, 179, 0.55)', lineWidth: 1, lineStyle: LineStyle.Dashed }, boll.upper)
-    addLine(0, { ...common, color: 'rgba(147, 161, 179, 0.55)', lineWidth: 1, lineStyle: LineStyle.Dashed }, boll.lower)
-    addLine(0, { ...common, color: 'rgba(147, 161, 179, 0.8)', lineWidth: 1 }, boll.mid)
+    addLine(0, { ...common, color: colors.gridSoft, lineWidth: 1, lineStyle: LineStyle.Dashed }, boll.upper)
+    addLine(0, { ...common, color: colors.gridSoft, lineWidth: 1, lineStyle: LineStyle.Dashed }, boll.lower)
+    addLine(0, { ...common, color: colors.muted, lineWidth: 1 }, boll.mid)
   }
 
   let pane = 1
@@ -272,7 +279,7 @@ function build() {
       props.bars.map((bar) => ({
         time: bar.time,
         value: bar.volume || 0,
-        color: bar.close >= bar.open ? 'rgba(242, 85, 90, 0.55)' : 'rgba(25, 185, 122, 0.5)',
+        color: bar.close >= bar.open ? colors.upSoft : colors.downSoft,
       })),
     )
     volume.priceScale().applyOptions({ scaleMargins: { top: 0.15, bottom: 0 } })
@@ -290,11 +297,11 @@ function build() {
     histogram.setData(
       lineData(macd.hist).map((point) => ({
         ...point,
-        color: point.value >= 0 ? 'rgba(242, 85, 90, 0.55)' : 'rgba(25, 185, 122, 0.5)',
+        color: point.value >= 0 ? colors.upSoft : colors.downSoft,
       })),
     )
-    addLine(pane, { ...common, color: '#f0b35b', lineWidth: 1 }, macd.dif)
-    addLine(pane, { ...common, color: '#6aa9ff', lineWidth: 1 }, macd.dea)
+    addLine(pane, { ...common, color: colors.accent, lineWidth: 1 }, macd.dif)
+    addLine(pane, { ...common, color: colors.blue, lineWidth: 1 }, macd.dea)
     heights.push([pane, 120])
     pane += 1
   }
@@ -304,7 +311,7 @@ function build() {
       LineSeries,
       {
         ...common,
-        color: '#c084fc',
+        color: colors.violet,
         lineWidth: 1.5,
         priceFormat: { type: 'price', precision: 1, minMove: 0.1 },
         autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }),
@@ -312,19 +319,19 @@ function build() {
       pane,
     )
     rsi.setData(lineData(props.indicators.rsi.values))
-    rsi.createPriceLine({ price: 70, color: 'rgba(255,255,255,0.16)', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: '' })
-    rsi.createPriceLine({ price: 30, color: 'rgba(255,255,255,0.16)', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: '' })
+    rsi.createPriceLine({ price: 70, color: colors.gridSoft, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: '' })
+    rsi.createPriceLine({ price: 30, color: colors.gridSoft, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: '' })
     heights.push([pane, 92])
     pane += 1
   }
 
   if (props.showKdj && props.indicators?.kdj) {
     const kdj = props.indicators.kdj
-    const kSeries = addLine(pane, { ...common, color: '#f0b35b', lineWidth: 1 }, kdj.k)
-    kSeries.createPriceLine({ price: 80, color: 'rgba(255,255,255,0.12)', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: '' })
-    kSeries.createPriceLine({ price: 20, color: 'rgba(255,255,255,0.12)', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: '' })
-    addLine(pane, { ...common, color: '#6aa9ff', lineWidth: 1 }, kdj.d)
-    addLine(pane, { ...common, color: '#c084fc', lineWidth: 1 }, kdj.j)
+    const kSeries = addLine(pane, { ...common, color: colors.accent, lineWidth: 1 }, kdj.k)
+    kSeries.createPriceLine({ price: 80, color: colors.gridSoft, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: '' })
+    kSeries.createPriceLine({ price: 20, color: colors.gridSoft, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: '' })
+    addLine(pane, { ...common, color: colors.blue, lineWidth: 1 }, kdj.d)
+    addLine(pane, { ...common, color: colors.violet, lineWidth: 1 }, kdj.j)
     heights.push([pane, 92])
     pane += 1
   }
@@ -334,7 +341,7 @@ function build() {
       LineSeries,
       {
         ...common,
-        color: '#6aa9ff',
+        color: colors.blue,
         lineWidth: 1.5,
         priceFormat: { type: 'price', precision: 0, minMove: 1 },
         autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }),
@@ -342,7 +349,7 @@ function build() {
       pane,
     )
     series.setData(lineData(props.percentile))
-    series.createPriceLine({ price: 50, color: 'rgba(255,255,255,0.14)', lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: '' })
+    series.createPriceLine({ price: 50, color: colors.gridSoft, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: '' })
     heights.push([pane, 92])
     pane += 1
   }
@@ -398,6 +405,7 @@ watch(
     props.showMacd,
     props.showRsi,
     props.showKdj,
+    theme.value,
   ],
   async () => {
     await nextTick()
@@ -426,7 +434,7 @@ watch(
         <span v-if="showVolume" class="legend-ohlc">
           <span>量 <b>{{ fmtCompact(legendBar.volume) }}</b></span>
         </span>
-        <span v-for="item in maLegend" :key="item.label" class="legend-ohlc" :style="{ color: item.value === null ? '#617184' : undefined }">
+        <span v-for="item in maLegend" :key="item.label" class="legend-ohlc" :style="{ color: item.value === null ? 'var(--faint)' : undefined }">
           <span>{{ item.label }} <b>{{ item.value === null ? '—' : fmtPrice(item.value) }}</b></span>
         </span>
         <span class="legend-ohlc" style="margin-left: auto">{{ formatChartDate(legendBar.time) }}</span>

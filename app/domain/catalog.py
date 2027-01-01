@@ -95,6 +95,11 @@ INVERSE_FX_SERIES: dict[str, tuple[str, str, str]] = {
     "GBPUSD": ("英镑/美元", "USDGBP", "USD"),
 }
 
+# FX pairs fetched directly from their own provider series.
+DIRECT_FX_SERIES: dict[str, tuple[str, str]] = {
+    "CNYHKD": ("人民币/港币", "HKD"),
+}
+
 CNBC_SERIES: frozenset[str] = frozenset(
     {"DJI", "SPX", "IXIC", "DXY", "HSI", "HK00883", "USDCNH"}
 )
@@ -179,7 +184,7 @@ OVERVIEW_FX: tuple[str, ...] = (
     "USDJPY",
     "GBPUSD",
     "USDCNY",
-    "USDCNH",
+    "CNYHKD",
     "USDHKD",
     "USDCHF",
 )
@@ -253,6 +258,17 @@ def series_meta(symbol: str) -> SeriesMeta | None:
             market="FX",
             currency=currency,
             unit=currency,
+            chart="line",
+        )
+    if symbol in DIRECT_FX_SERIES:
+        name, quote_currency = DIRECT_FX_SERIES[symbol]
+        return SeriesMeta(
+            symbol=symbol,
+            name=name,
+            kind="fx",
+            market="FX",
+            currency=quote_currency,
+            unit=quote_currency,
             chart="line",
         )
     if symbol in FX_SERIES:

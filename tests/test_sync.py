@@ -3,8 +3,11 @@ from __future__ import annotations
 from contextlib import nullcontext
 from datetime import date
 
-from app.domain.models import Bar
-from app.infrastructure.external.base import FetchedBars
+import pytest
+
+from app.domain.models import Bar, QuotePoint
+from app.infrastructure.external.base import FetchedBars, SourceUnavailable
+from app.services.errors import DataUnavailable
 from app.services.sync import SyncService
 
 
@@ -94,3 +97,86 @@ def test_equity_asks_for_full_daily_history() -> None:
     assert len(bars) == 1
     assert source == "tdx"
     assert services.sources.counts == [10000]
+
+
+class BenchmarkFundamentals:
+    def __init__(self, points):
+        self._points = points
+
+    def benchmark(self, _index_symbol, _metric):
+        return list(self._points)
+
+
+class BenchmarkSettings:
+    benchmark_ttl = 86400
+
+    def __init__(self, mode):
+        self.data_mode = mode
+
+
+class BenchmarkSyncState:
+    def __init__(self, note, fresh=True):
+        self._note = note
+        self._fresh = fresh
+
+    def note(self, _key):
+        return self._note
+
+    def is_fresh(self, _key, _ttl):
+        return self._fresh
+
+    def touch(self, _key, _note):
+        self._note = _note
+
+
+class BrokenBenchmarkSources:
+    def index_pe_history(self, _code):
+        raise SourceUnavailable("timeout")
+
+
+def _benchmark_services(mode, note, points, fresh=True, sources=None):
+    services = FakeServices(note)
+    services.settings = BenchmarkSettings(mode)
+    services.fundamentals = BenchmarkFundamentals(points)
+    services.sync_state = BenchmarkSyncState(note, fresh)
+    services.sources = sources or BrokenBenchmarkSources()
+    return services
+
+
+def test_benchmark_pe_refetches_demo_cache_in_auto_mode() -> None:
+    demo_points = [QuotePoint(date(2026, 10, 20), 10.86)]
+    services = _benchmark_services("auto", "demo", demo_points)
+    with pytest.raises(DataUnavailable):
+        SyncService(services).ensure_benchmark_pe("SH000300")
+
+
+def test_benchmark_pe_reuses_real_cache_when_refresh_fails() -> None:
+    real_points = [QuotePoint(date(2026, 10, 20), 13.3)]
+    services = _benchmark_services("auto", "csindex", real_points, fresh=False)
+    points, source = SyncService(services).ensure_benchmark_pe("SH000300")
+    assert points == real_points
+    assert source == "csindex"
+
+
+def test_sync_rejects_demo_source_in_auto_mode() -> None:
+    class DemoSources(FakeSources):
+        def equity_bars(self, *_args, **_kwargs):
+            return FetchedBars(
+                [Bar(date(2026, 10, 22), 1.0, 1.0, 1.0, 1.0)], "demo"
+            )
+
+    class CountingBars(FakeBars):
+        def __init__(self):
+            super().__init__([])
+            self.upserts = 0
+
+        def upsert(self, *_args):
+            self.upserts += 1
+
+    services = FakeServices("cache")
+    services.settings.data_mode = "auto"
+    services.sources = DemoSources()
+    services.bars = CountingBars()
+    with pytest.raises(DataUnavailable):
+        SyncService(services).ensure_equity("SH600519")
+    assert services.bars.upserts == 0

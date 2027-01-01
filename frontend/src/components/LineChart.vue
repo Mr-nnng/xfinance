@@ -8,6 +8,9 @@ import {
   createChart,
 } from 'lightweight-charts'
 import { fmtPrice, formatChartDate, formatChartTick } from '../utils'
+import { chartColors, useTheme } from '../composables/useTheme'
+
+const { theme } = useTheme()
 
 const props = defineProps({
   series: { type: Array, default: () => [] },
@@ -33,23 +36,24 @@ function format(value) {
 function build() {
   destroy()
   if (!container.value || !props.series.length) return
+  const colors = chartColors()
   chart = createChart(container.value, {
     autoSize: true,
     layout: {
       background: { type: 'solid', color: 'transparent' },
-      textColor: '#8b9bb0',
+      textColor: colors.text,
       fontFamily: "'JetBrains Mono', 'SFMono-Regular', ui-monospace, monospace",
       fontSize: 11,
       attributionLogo: false,
     },
     grid: {
-      vertLines: { color: 'rgba(255,255,255,0.025)' },
-      horzLines: { color: 'rgba(255,255,255,0.045)' },
+      vertLines: { color: colors.gridVert },
+      horzLines: { color: colors.gridHorz },
     },
     crosshair: {
       mode: CrosshairMode.Normal,
-      vertLine: { color: 'rgba(240,179,91,0.35)', width: 1, style: LineStyle.Dashed, labelBackgroundColor: '#1d2836' },
-      horzLine: { color: 'rgba(240,179,91,0.25)', width: 1, style: LineStyle.Dashed, labelBackgroundColor: '#1d2836' },
+      vertLine: { color: colors.crosshair, width: 1, style: LineStyle.Dashed, labelBackgroundColor: colors.labelBg },
+      horzLine: { color: colors.crosshairSoft, width: 1, style: LineStyle.Dashed, labelBackgroundColor: colors.labelBg },
     },
     rightPriceScale: { borderVisible: false, entireTextOnly: true },
     timeScale: {
@@ -108,7 +112,7 @@ onMounted(async () => {
 onBeforeUnmount(destroy)
 
 watch(
-  () => [props.series, props.height],
+  () => [props.series, props.height, theme.value],
   async () => {
     await nextTick()
     build()

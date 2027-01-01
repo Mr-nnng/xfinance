@@ -181,6 +181,7 @@ class ExpressionService:
         range_key: str = "1y",
         window: int = 60,
         memo: dict[tuple[str, int | None], tuple[SeriesMeta, list[Bar]]] | None = None,
+        fetch: bool = True,
     ) -> dict:
         if range_key not in RANGES:
             raise BadRequest("range 不合法")
@@ -194,6 +195,7 @@ class ExpressionService:
                 (record.name,),
                 bars_limit=_card_bars_limit(range_key, window),
                 memo=memo,
+                fetch=fetch,
             )
         except ExpressionError as error:
             raise BadRequest(str(error)) from error
@@ -228,6 +230,7 @@ class ExpressionService:
         *,
         bars_limit: int | None = None,
         memo: dict[tuple[str, int | None], tuple[SeriesMeta, list[Bar]]] | None = None,
+        fetch: bool = True,
     ) -> ResolvedExpression:
         if len(stack) > MAX_DEPTH:
             raise BadRequest("自定义指数嵌套超过 3 层")
@@ -252,6 +255,7 @@ class ExpressionService:
                     stack + (record.name,),
                     bars_limit=bars_limit,
                     memo=memo,
+                    fetch=fetch,
                 )
                 cache[key] = resolved.series
                 info[f"@{ref.symbol}"] = {
@@ -266,9 +270,17 @@ class ExpressionService:
             memo_key = (meta.symbol, bars_limit)
             entry = memo.get(memo_key) if memo is not None else None
             if entry is None:
-                meta, bars, _source = self.s.market.daily(
-                    meta.symbol, tail=bars_limit
-                )
+                if fetch:
+                    meta, bars, _source = self.s.market.daily(
+                        meta.symbol, tail=bars_limit
+                    )
+                else:
+                    if bars_limit is None:
+                        bars = self.s.bars.fetch(meta.symbol, "1d", "none")
+                    else:
+                        bars = self.s.bars.tail(meta.symbol, "1d", "none", bars_limit)
+                    if not bars:
+                        raise DataUnavailable(f"{meta.symbol} 暂无行情缓存")
                 if memo is not None:
                     memo[memo_key] = (meta, bars)
             else:

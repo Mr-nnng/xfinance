@@ -32,7 +32,7 @@ const direction = computed(() => {
 })
 
 const stroke = computed(
-  () => ({ up: '#f2555a', down: '#19b97a', flat: '#7d8b9d' })[direction.value],
+  () => ({ up: 'var(--up)', down: 'var(--down)', flat: 'var(--faint)' })[direction.value],
 )
 
 const linePath = computed(() => {

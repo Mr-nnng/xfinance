@@ -74,3 +74,15 @@ def ratios(
         symbol, range_key=range_key
     )
     return ok(payload, source=payload["meta"]["source"])
+
+
+@router.get("/instruments/{symbol}/fundamentals")
+def fundamentals(services: ServicesDep, symbol: str) -> dict:
+    payload = services.fundamentals_service.fundamentals(symbol)
+    return ok(payload, source=payload["meta"]["source"])
+
+
+@router.get("/valuations")
+def market_valuations(services: ServicesDep) -> dict:
+    payload = services.fundamentals_service.market_valuation()
+    return ok(payload, source=payload["meta"]["source"])

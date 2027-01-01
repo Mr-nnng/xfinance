@@ -68,7 +68,7 @@ class TreasuryProvider(LiveProvider):
             response.raise_for_status()
         except Exception as error:  # pragma: no cover - network dependent
             logger.warning("Treasury request failed for {}: {}", year, error)
-            raise ProviderError(f"美国财政部数据源不可用: {error}") from error
+            return []
         reader = csv.DictReader(io.StringIO(response.text))
         rows: list[tuple[date, dict[str, str]]] = []
         for row in reader:

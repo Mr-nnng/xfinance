@@ -9,7 +9,7 @@ const gradientId = `yield-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
 const width = 100
 const height = 32
 const padding = 3.5
-const stroke = '#b9c6d6'
+const stroke = 'var(--text)'
 
 const items = computed(() => {
   const points = props.points
